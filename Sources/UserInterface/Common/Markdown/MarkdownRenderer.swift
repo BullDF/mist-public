@@ -157,6 +157,89 @@ extension NSAttributedString.Key {
     static let agentHiddenFence = NSAttributedString.Key("agentHiddenFence")
     static let markdownCodeBlock = NSAttributedString.Key("markdownCodeBlock")
     static let markdownInlineCode = NSAttributedString.Key("markdownInlineCode")
+    static let markdownTable = NSAttributedString.Key("markdownTable")
+}
+
+/// Every cell of a table carries this, with what its Copy button copies.
+final class MarkdownTable: NSObject {
+    /// The last column's extra right padding, which keeps its header clear of the Copy button: the 24 pt button
+    /// ends 6 pt inside the table's right border, 4 pt past the text.
+    static let copyButtonRoom: CGFloat = 23
+    static let copyButtonInset: CGFloat = 6
+    let table: MarkdownTextTable
+    let foreground: NSColor
+    /// The table as GFM, each cell's inline markdown as written.
+    let markdown: String
+    /// The cells' displayed text as an HTML table, which pastes as cells into spreadsheets and documents.
+    let html: String
+
+    /// `rows` holds each cell's source and `displayed` its rendered text; the first row is the header.
+    init(table: MarkdownTextTable, rows: [[String]], displayed: [[String]], alignments: [NSTextAlignment], foreground: NSColor) {
+        self.table = table
+        self.foreground = foreground
+        let columns = rows.first?.count ?? 0
+        markdown = Self.markdown(rows, alignments: alignments, columns: columns)
+        html = Self.html(displayed, alignments: alignments, columns: columns)
+    }
+
+    static func markdown(_ rows: [[String]], alignments: [NSTextAlignment], columns: Int) -> String {
+        func line(_ cells: [String]) -> String { "| " + cells.joined(separator: " | ") + " |" }
+        let separator = (0..<columns).map { column -> String in
+            switch column < alignments.count ? alignments[column] : .left {
+            case .center: return ":---:"
+            case .right: return "---:"
+            default: return "---"
+            }
+        }
+        let body = rows.map { row in line((0..<columns).map { $0 < row.count ? escapingPipes(row[$0]) : "" }) }
+        return ([body.first ?? line([]), line(separator)] + body.dropFirst()).joined(separator: "\n")
+    }
+
+    /// A `|` outside a code span ends a cell, so it's written `\|`, as the parser read it.
+    private static func escapingPipes(_ cell: String) -> String {
+        var out = "", inCode = false
+        for character in cell {
+            if character == "\u{0060}" { inCode.toggle() }
+            if character == "|" && !inCode { out.append("\\") }
+            out.append(character)
+        }
+        return out
+    }
+
+    static func html(_ rows: [[String]], alignments: [NSTextAlignment], columns: Int) -> String {
+        func escape(_ text: String) -> String {
+            text.replacingOccurrences(of: "&", with: "&amp;").replacingOccurrences(of: "<", with: "&lt;")
+                .replacingOccurrences(of: ">", with: "&gt;").replacingOccurrences(of: "\"", with: "&quot;")
+                .replacingOccurrences(of: "\u{2028}", with: "<br>").replacingOccurrences(of: "\n", with: "<br>")
+        }
+        var out = "<meta charset=\"utf-8\"><table>"
+        for (index, row) in rows.enumerated() {
+            out += "<tr>"
+            for column in 0..<columns {
+                let tag = index == 0 ? "th" : "td"
+                let align: String
+                switch column < alignments.count ? alignments[column] : .left {
+                case .center: align = " style=\"text-align:center\""
+                case .right: align = " style=\"text-align:right\""
+                default: align = ""
+                }
+                out += "<\(tag)\(align)>\(escape(column < row.count ? row[column] : ""))</\(tag)>"
+            }
+            out += "</tr>"
+        }
+        return out + "</table>"
+    }
+
+    /// A rendered cell's text, with each formula's source in place of its image.
+    static func displayedText(_ cell: NSAttributedString) -> String {
+        var text = "", last = 0
+        cell.enumerateAttribute(.attachment, in: NSRange(location: 0, length: cell.length)) { value, range, _ in
+            guard let attachment = value as? MarkdownMathAttachment else { return }
+            text += cell.attributedSubstring(from: NSRange(location: last, length: range.location - last)).string + attachment.source
+            last = NSMaxRange(range)
+        }
+        return text + cell.attributedSubstring(from: NSRange(location: last, length: cell.length - last)).string
+    }
 }
 
 enum AgentCodeBlockDrawing {
@@ -784,8 +867,8 @@ struct MarkdownRenderer {
         let table = MarkdownTextTable()
         table.numberOfColumns = columns
         table.layoutAlgorithm = .fixedLayoutAlgorithm
-        // Padding and the left border, plus the outer right border on the last column.
-        table.insets = (0..<columns).map { 21 + ($0 == columns - 1 ? 1 : 0) }
+        // Padding and the left border, plus the outer right border and the Copy button's room on the last column.
+        table.insets = (0..<columns).map { 21 + ($0 == columns - 1 ? 1 + MarkdownTable.copyButtonRoom : 0) }
         (table.minimumWidths, table.maximumWidths) = MarkdownTextTable.contentWidths(cells, columns: columns)
         // Collapsed borders shift the table right by half a border, so when its integer column widths fill
         // the text view, the outer right border lands past the view's bounds and is clipped. Each cell draws
@@ -803,7 +886,11 @@ struct MarkdownRenderer {
                 cell.setWidth(10, type: .absoluteValueType, for: .padding, edge: .maxX)
                 cell.setWidth(1, type: .absoluteValueType, for: .border, edge: .minX)
                 cell.setWidth(1, type: .absoluteValueType, for: .border, edge: .minY)
-                if column == columns - 1 { cell.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxX) }
+                if column == columns - 1 {
+                    cell.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxX)
+                    // Every row, so a right-aligned column's header and values still share one edge.
+                    cell.setWidth(10 + MarkdownTable.copyButtonRoom, type: .absoluteValueType, for: .padding, edge: .maxX)
+                }
                 if rowIndex == rows.count - 1 { cell.setWidth(1, type: .absoluteValueType, for: .border, edge: .maxY) }
                 cell.setBorderColor(separatorColor)
                 if rowIndex == 0 { cell.backgroundColor = dimNS.withAlphaComponent(0.07) }
@@ -816,6 +903,9 @@ struct MarkdownRenderer {
                 append(cells[rowIndex][column], style: style, to: out)
             }
         }
+        let descriptor = MarkdownTable(table: table, rows: rows, displayed: cells.map { $0.map(MarkdownTable.displayedText) },
+                                       alignments: alignments, foreground: dimNS)
+        out.addAttribute(.markdownTable, value: descriptor, range: NSRange(location: 0, length: out.length))
         return out
     }
 

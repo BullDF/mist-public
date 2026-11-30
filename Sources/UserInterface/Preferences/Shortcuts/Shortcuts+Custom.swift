@@ -156,7 +156,11 @@ extension Shortcuts {
     static let fixedShortcutCommands: Set<CommandWrapper> = [.IDC_EXIT]
 
     /// Mist's default differs from Chromium's built-in, so it is always exported.
-    static let productDefaultCommands: Set<CommandWrapper> = [.IDC_ZOOM_PLUS, .IDC_DUPLICATE_TAB, .IDC_DEV_TOOLS]
+    static let productDefaultCommands: Set<CommandWrapper> = [
+        .IDC_ZOOM_PLUS, .IDC_DUPLICATE_TAB, .IDC_DEV_TOOLS,
+        // ⇧⌘J/⇧⌘K replace Chromium's ⇧⌘], ⌥⌘→ and ⌃PgDn aliases (Johnny's keys).
+        .IDC_SELECT_NEXT_TAB, .IDC_SELECT_PREVIOUS_TAB,
+    ]
 
     /// Product policy: add commands here to release all their keyboard bindings.
     /// This takes precedence over defaults and saved overrides. It does not
@@ -165,8 +169,7 @@ extension Shortcuts {
         // Johnny dropped these defaults (#66); their commands stay available without a key.
         .IDC_SELECT_TAB_0, .IDC_SELECT_TAB_1, .IDC_SELECT_TAB_2, .IDC_SELECT_TAB_3,
         .IDC_SELECT_TAB_4, .IDC_SELECT_TAB_5, .IDC_SELECT_TAB_6, .IDC_SELECT_TAB_7,
-        .IDC_SELECT_LAST_TAB, .IDC_SELECT_NEXT_TAB, .IDC_SELECT_PREVIOUS_TAB,
-        .IDC_MOVE_TAB_NEXT, .IDC_MOVE_TAB_PREVIOUS,
+        .IDC_SELECT_LAST_TAB, .IDC_MOVE_TAB_NEXT, .IDC_MOVE_TAB_PREVIOUS,
         .IDC_MINIMIZE_WINDOW, .IDC_HIDE_APP, .IDS_HIDE_OTHERS_MAC,
         .IDC_SHOW_DOWNLOADS, .IDC_CLEAR_BROWSING_DATA,
         .IDC_BACK, .IDC_FORWARD, .IDC_HOME, .IDC_STOP, .IDC_FOCUS_SEARCH,
@@ -314,6 +317,8 @@ extension Shortcuts {
             case .tab:
                 return [.PHI_TAB_SWITCHER_FORWARD,
                         .PHI_TAB_SWITCHER_BACKWARD,
+                        .IDC_SELECT_NEXT_TAB,
+                        .IDC_SELECT_PREVIOUS_TAB,
                         .IDC_DUPLICATE_TAB,
                         .IDC_WINDOW_MUTE_SITE,
                         .IDC_TAB_SEARCH,

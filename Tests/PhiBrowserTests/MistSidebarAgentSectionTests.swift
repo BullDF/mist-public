@@ -113,6 +113,25 @@ final class MistSidebarAgentSectionTests: XCTestCase {
         XCTAssertTrue(MistSidebarAgentSections.folderTokens(in: state).isEmpty)
     }
 
+    func testMembersIncludingFoldersListEachChatsFolderUnderIt() throws {
+        let conversation = AgentConversation()
+        let chatTab = Tab(guid: 900_011, url: AgentChatRoute.current.placeholderURL(for: conversation.id).absoluteString,
+                          isActive: false, index: 0)
+        let web = Tab(guid: 900_012, url: "https://user.example", isActive: true, index: 1)
+        let otherChat = chat(900_013)
+        let folderTab = Tab(guid: 900_014, url: "https://agent.example", isActive: false, index: 3)
+        folderTab.groupToken = "folder"
+        let state = try makeState(tabs: [chatTab, web, otherChat, folderTab])
+        state.groups["folder"] = WebContentGroupInfo(token: "folder", title: "Agent tabs", color: .grey, isCollapsed: false)
+        AgentChatStore.shared.register(.init(conversation: conversation, settings: DrifterSettings(config: .init()),
+            tabId: chatTab.guid, session: NSObject(),
+            browserPreview: .init(principalId: "sidebar-order-test", windowId: state.windowId),
+            browserFolder: .init(windowId: state.windowId, token: "folder")))
+        defer { AgentChatStore.shared.closeIfTabIsGone(chatTab.guid) }
+        XCTAssertEqual(MistSidebarAgentSections.membersIncludingFolders(in: state).map(\.guid),
+                       [chatTab.guid, folderTab.guid, otherChat.guid])
+    }
+
     func testURLChangesMoveExistingRowAndCollapsedFocusChangesStayVisible() throws {
         let first = Tab(guid: 1, url: "chrome://newtab", isActive: true, index: 0)
         let second = chat(2)

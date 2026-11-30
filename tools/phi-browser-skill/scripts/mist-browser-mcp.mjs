@@ -52,9 +52,13 @@ function tool(name, description, properties = {}, required = [], annotations = {
 }
 
 const tools = [
-  tool('list_tabs', 'List this window’s tabs, excluding agent chats, in the order the user’s sidebar shows them, top to bottom: pinned tabs, open bookmarks, then the tab list. A tab group is one entry where its first tab sits, {group: its name ("" when unnamed), groupId, color, collapsed, tabs}, with its tabs in order inside; agentFolder: true marks a Drifter chat’s own tab folder. A tab marked mountOnly can be used with mount_to_tab. Use this list for questions about groups and their tabs.', {}, [], { readOnlyHint: true }),
+  tool('list_tabs', 'List this window’s tabs, excluding agent chats, in the order the user’s sidebar shows them, top to bottom: pinned tabs, open bookmarks, then the tab list. A tab group is one entry where its first tab sits, {group: its name ("" when unnamed), groupId, color, collapsed, tabs}, with its tabs in order inside; agentFolder: true marks a Drifter chat’s own tab folder. A grouped tab that has left its start page carries startPage. A tab marked mountOnly can be used with mount_to_tab. Use this list for questions about groups and their tabs.', {}, [], { readOnlyHint: true }),
   tool('group_tabs', 'Organize the tab list into tab groups, as Johnny would in his sidebar; tabIds and groupId come from list_tabs. tabIds alone make a new group, named title, in color. tabIds with groupId move those tabs into that group. groupId alone with title, color or collapsed renames, recolors, collapses or expands the group. ungroup: true takes tabIds out of their groups, or with groupId alone dissolves that group; the tabs stay open either way. Pinned tabs, open bookmarks and agent chats can’t be grouped, and agent tab folders can’t be changed, but a tab in your folder can move into one of Johnny’s groups, where it stays open as his.',
     { tabIds: { type: 'array', items: tabId, minItems: 1 }, groupId: nonempty, title: string, color: { type: 'string', enum: groupColors }, collapsed: { type: 'boolean' }, ungroup: { type: 'boolean' } }),
+  tool('return_to_start_page', 'Take grouped tabs back to their start pages in place, like Return to Start Page in the sidebar. A grouped tab remembers the page it joined with, or the page the user set. list_tabs shows startPage on each tab that has left it. Pass tabIds or groupId from list_tabs. With groupId, every tab that has left its start page goes back. Tabs with no start page or already on it are listed as skipped. This navigates the user’s own tabs, so use it only when asked. It never selects a tab or changes which tab is the working tab.',
+    { tabIds: { type: 'array', items: tabId, minItems: 1 }, groupId: nonempty }),
+  tool('set_start_page', 'Make each grouped tab’s current page its start page, like Set Current Page as Start Page in the sidebar’s tab menu. This replaces the page the tab would return to. list_tabs shows startPage on each tab whose current page differs from its start page. Pass tabIds or groupId from list_tabs. With groupId, every such tab in the group changes unless it is on a blank or New Tab page. Tabs with no start page, already on it, or on a blank or New Tab page are listed as skipped. Use it only when asked. It never selects a tab or changes which tab is the working tab.',
+    { tabIds: { type: 'array', items: tabId, minItems: 1 }, groupId: nonempty }),
   tool('use_tab', 'Attach to a tab without selecting it.', { tabId }, ['tabId'], { readOnlyHint: true }),
   tool('open_tab', 'Open a background tab and use it. Open tabs in your own folder unless the user or a skill asks for one of their groups or their tab list. By default the tab goes in this chat’s tab folder, where it closes 5 minutes after you last worked in it; open the page again if you need it later. groupId (from list_tabs) opens it at the end of that user group; ungrouped: true opens it at the end of the user’s tab list. Either way it is a user tab and stays open. If the page is already open in this window, that tab is used where it is instead; the result says reused. A user tab (usersTab) stays theirs, so open_tab another page instead of navigating it away.',
     { url: nonempty, groupId: nonempty, ungrouped: { type: 'boolean' } }, ['url']),
@@ -169,6 +173,10 @@ for (const definition of tools) {
   if (definition.name === 'open_tab') {
     definition.inputSchema.allOf = [{ not: { required: ['groupId', 'ungrouped'] } }]
   }
+  if (['return_to_start_page', 'set_start_page'].includes(definition.name)) {
+    definition.inputSchema.anyOf = [{ required: ['tabIds'] }, { required: ['groupId'] }]
+    definition.inputSchema.allOf = [{ not: { required: ['tabIds', 'groupId'] } }]
+  }
 }
 
 const object = value => value !== null && typeof value === 'object' && !Array.isArray(value)
@@ -272,6 +280,10 @@ function validate(definition, args) {
   }
   if (definition.name === 'open_tab' && Object.hasOwn(args, 'groupId') && Object.hasOwn(args, 'ungrouped')) {
     throw new Error('groupId and ungrouped are mutually exclusive.')
+  }
+  if (['return_to_start_page', 'set_start_page'].includes(definition.name) &&
+      Object.hasOwn(args, 'tabIds') === Object.hasOwn(args, 'groupId')) {
+    throw new Error('Pass tabIds or groupId, exclusively.')
   }
   if (definition.name === 'scroll_until' && Object.hasOwn(args, 'text') === Object.hasOwn(args, 'selector')) {
     throw new Error('Provide text or selector, exclusively.')
@@ -839,6 +851,41 @@ export function createServer({ helpers, env = process.env, write = () => {}, log
       tabIds: members.map(t => t.tabId) } })
   }
 
+  async function changeStartPages(args, { command, resultKey, failureMessage, emptyNote }) {
+    const rows = await tabs()
+    let tabIds = args.tabIds
+    if (args.groupId !== undefined) {
+      const members = rows.filter(t => t.group?.token === args.groupId)
+      if (!members.length) throw new Error('No tab group with that groupId is in this window. Call list_tabs.')
+      if (isAgentFolder(members[0].group)) throw new Error('That group is a Drifter chat’s tab folder, which has no start pages.')
+      tabIds = members.map(t => t.tabId)
+    } else {
+      for (const id of tabIds) {
+        if (!rows.some(t => t.tabId === id)) throw new Error(`Tab ${id} is no longer in this window. Call list_tabs.`)
+      }
+    }
+    let reply
+    try {
+      reply = await helpers.phiSend(command, { windowId: binding.windowId, tabIds })
+    } catch (error) {
+      if (error.reply?.error === 'window_not_open') throw new Error('This window is no longer open.')
+      if (error.reply?.error) throw new Error(`${failureMessage}: ${error.reply.error}.`)
+      throw error
+    }
+    const reasons = {
+      at_start_page: 'already on its start page',
+      no_start_page: 'has no start page',
+      not_a_page: 'on a blank or New Tab page',
+      unknown_tab: 'no longer in this window',
+    }
+    const changed = reply[resultKey]
+    return textResult({
+      [resultKey]: changed,
+      skipped: reply.skipped.map(({ tabId, reason }) => ({ tabId, reason: reasons[reason] })),
+      ...(!changed.length ? { note: emptyNote } : {}),
+    })
+  }
+
   async function viewportSize() {
     try {
       const value = await helpers.withPageSession(async (client, sid) => {
@@ -1080,6 +1127,7 @@ export function createServer({ helpers, env = process.env, write = () => {}, log
         }
         if (isMistApp(t.url) && !t.mountOnly) continue
         list.push({ ...metadata(t),
+          ...(t.startPage ? { startPage: t.startPage } : {}),
           ...(t.mountOnly ? { mountOnly: true } : {}),
           ...(t.crashed ? { crashed: true } : {}),
           ...(t.kind === 'pinned' ? { pinned: true } : t.kind === 'bookmark' ? { bookmark: true } : {}),
@@ -1089,6 +1137,18 @@ export function createServer({ helpers, env = process.env, write = () => {}, log
       return textResult({ windowId: binding.windowId, tabs: entries })
     }
     if (name === 'group_tabs') return groupTabs(args)
+    if (name === 'return_to_start_page') return changeStartPages(args, {
+      command: 'agentSpace.spaces.returnToStartPage',
+      resultKey: 'returned',
+      failureMessage: 'Couldn’t return tabs to their start pages',
+      emptyNote: 'No tab needed returning to its start page.',
+    })
+    if (name === 'set_start_page') return changeStartPages(args, {
+      command: 'agentSpace.spaces.setStartPage',
+      resultKey: 'set',
+      failureMessage: 'Couldn’t set start pages',
+      emptyNote: 'No tab’s start page needed changing.',
+    })
     if (['schedule_prompt', 'list_schedules', 'cancel_schedule'].includes(name)) {
       const operation = { schedule_prompt: 'create', list_schedules: 'list', cancel_schedule: 'cancel' }[name]
       let reply

@@ -16,7 +16,6 @@ final class MailComposeViewController: NSViewController, NSTokenFieldDelegate, N
     private var controls: [NSControl] = []
     private var toolbar: MailFormattingToolbar!
     private var subscriptions = Set<AnyCancellable>()
-    private var bodyInsets: [NSLayoutConstraint] = []
     private var attachmentSnapshot: [MailDraftAttachment] = []
     private var showingCopies = false, applyingFields = false
     private var focusedInitially = false
@@ -33,8 +32,9 @@ final class MailComposeViewController: NSViewController, NSTokenFieldDelegate, N
     override func loadView() {
         let root = MailComposeDropView(); root.setFrameSize(NSSize(width: 528, height: 700))
         root.onFiles = { [weak model] in model?.addFiles($0) }; view = root
-        root.themeChanged = { [weak self] in self?.updateInsets() }
         editor = MailComposeEditor(model: model)
+        // Runs at once, so only after the editor exists.
+        root.themeChanged = { [weak self] in self?.updateEditorAppearance() }
         toolbar = MailFormattingToolbar(editor: editor)
         editor.onShortcut = { [weak self] command in
             switch command {
@@ -80,8 +80,7 @@ final class MailComposeViewController: NSViewController, NSTokenFieldDelegate, N
         subject.delegate = self; subject.applyMistStyle(.body); subject.setAccessibilityLabel(MailStrings.subjectField)
         _ = row(MailStrings.subjectField, MistFieldWellView(subject))
         let body = NSView(); body.addSubview(editor); editor.translatesAutoresizingMaskIntoConstraints = false
-        bodyInsets = [editor.leadingAnchor.constraint(equalTo: body.leadingAnchor), editor.trailingAnchor.constraint(equalTo: body.trailingAnchor), editor.topAnchor.constraint(equalTo: body.topAnchor), editor.bottomAnchor.constraint(equalTo: body.bottomAnchor)]
-        NSLayoutConstraint.activate(bodyInsets)
+        NSLayoutConstraint.activate([editor.leadingAnchor.constraint(equalTo: body.leadingAnchor), editor.trailingAnchor.constraint(equalTo: body.trailingAnchor), editor.topAnchor.constraint(equalTo: body.topAnchor), editor.bottomAnchor.constraint(equalTo: body.bottomAnchor)])
         // Attachments sit under the fields, as in the reader under its header.
         let stack = NSStackView(views: [fields, attachmentCards, toolbar!, body]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 0
         let card = MistCardView(style: .content)
@@ -99,7 +98,7 @@ final class MailComposeViewController: NSViewController, NSTokenFieldDelegate, N
         suggestionList.onChoose = { [weak self] in self?.acceptSuggestion($0) }
         view.addSubview(suggestionList)
         model.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.render() }.store(in: &subscriptions)
-        render(); updateInsets()
+        render()
     }
     override func viewDidAppear() { super.viewDidAppear(); focusInitial() }
     override func viewDidLayout() { super.viewDidLayout(); positionSuggestions() }
@@ -148,9 +147,9 @@ final class MailComposeViewController: NSViewController, NSTokenFieldDelegate, N
         let order: [NSView] = (accounts.count > 1 ? [from] : []) + [to] + (visible ? [cc, bcc] : []) + [subject, editor]
         for pair in zip(order, order.dropFirst() + [order[0]]) { pair.0.nextKeyView = pair.1 }
     }
-    private func updateInsets() {
-        let inset: CGFloat = view.currentAppearance == .dark ? 12 : 0
-        for (index, constraint) in bodyInsets.enumerated() { constraint.constant = index == 1 || index == 3 ? -inset : inset }
+    /// The editor's page darkens through `prefers-color-scheme`, so it follows the theme, not the system.
+    private func updateEditorAppearance() {
+        editor.appearance = NSAppearance(named: view.currentAppearance == .dark ? .darkAqua : .aqua)
     }
     @objc private func changeFrom() {
         guard !model.isSending, accounts.indices.contains(from.indexOfSelectedItem) else { return }

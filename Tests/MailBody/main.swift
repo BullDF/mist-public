@@ -12,11 +12,21 @@ check(plain.html.contains("href=\"https://example.com/a?x=1&amp;y=2\""), "escape
 check(!plain.html.contains("href=\"mailto:"), "no mailto action")
 check(plain.html.contains("white-space:pre-wrap"), "plain wrapping")
 // The reader insets the web view's left side to the header's text edge; the page pads its right side, where the
-// overlay scroll bar draws, and a framed (dark-mode) page pads both.
+// overlay scroll bar draws.
 check(prepared.html.contains("body{margin:20px 0;") && plain.html.contains("body{margin:20px 0}"), "body keeps only vertical margins")
 check(prepared.html.contains("html{background:white;color:black;--mist-gutter:20px;padding:0 var(--mist-gutter) 0 0!important}"), "html pads its right side")
 check(plain.html.contains("--mist-gutter:20px;padding:0 var(--mist-gutter) 0 0!important}"), "plain text pads its right side")
-check(MailBodyPreparation.prepare(html: "<p>x</p>", text: nil, messageID: id, framed: true).html.contains("html{background:white;color:black;--mist-gutter:20px;padding:0 var(--mist-gutter) 0 var(--mist-gutter)!important}"), "framed page pads its sides")
+// In dark mode HTML shows on the card: inverted by WebKit's color filter, unless it styles itself for dark mode.
+check(MailBodyPreparation.prepare(html: "<p>x</p>", text: nil, messageID: id, dark: true).html.contains("html{-apple-color-filter:apple-invert-lightness();background:transparent;color:black;--mist-gutter:20px;"), "dark mode inverts plain HTML")
+let darkAware = "<style>@media (prefers-color-scheme: dark) { body { color: #eee } }</style>"
+check(MailBodyPreparation.prepare(html: darkAware, text: nil, messageID: id, textColor: "#eeeeee", dark: true).html.contains("html{color-scheme:dark;background:transparent;color:#eeeeee;"), "dark-aware HTML keeps its own styles")
+check(!MailBodyPreparation.prepare(html: darkAware, text: nil, messageID: id).html.contains("color-scheme:dark"), "light mode ignores dark support")
+for declared in ["<meta name=\"color-scheme\" content=\"light dark\">", "<meta name=\"supported-color-schemes\" content=\"light dark\">", "<style>:root{color-scheme: light dark}</style>", "<style>@media(prefers-color-scheme:dark){}</style>"] {
+    check(MailBodyPreparation.declaresDarkMode(declared), "declares dark mode: \(declared)")
+}
+for undeclared in ["<meta name=\"color-scheme\" content=\"light\"><p>dark</p>", "<style>:root{color-scheme: light} .dark{}</style>", "<p>Dark roast coffee</p>"] {
+    check(!MailBodyPreparation.declaresDarkMode(undeclared), "doesn't declare dark mode: \(undeclared)")
+}
 check(MailBodyPreparation.prepare(html: "<p>x</p>", text: nil, messageID: id, gutter: 20 / 0.75).html.contains("--mist-gutter:26.667px;"), "zoomed gutter in CSS pixels")
 check(MailBodyPreparation.cssPixels(40) == "40px" && MailBodyPreparation.cssPixels(12.5) == "12.5px", "CSS pixel formatting")
 print("Mail body checks passed")

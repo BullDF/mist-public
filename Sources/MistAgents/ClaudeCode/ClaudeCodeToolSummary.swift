@@ -629,6 +629,16 @@ struct ClaudeCodeToolSummary: Equatable {
                 : running ? NSLocalizedString("browser.agent.tool.groupTabs.running", value: "Grouping tabs", comment: "Browser Agent - Tool summary while running: putting tabs into a tab group")
                 : NSLocalizedString("browser.agent.tool.groupTabs", value: "Grouped tabs", comment: "Browser Agent - Tool summary: put tabs into a tab group")
         }
+        if name == "return_to_start_page" {
+            return failed ? NSLocalizedString("browser.agent.tool.returnToStartPage.failed", value: "Couldn't return tabs to start pages", comment: "Browser Agent - Tool summary after failure: taking grouped tabs back to their start pages")
+                : running ? NSLocalizedString("browser.agent.tool.returnToStartPage.running", value: "Returning tabs to start pages", comment: "Browser Agent - Tool summary while running: taking grouped tabs back to their start pages")
+                : NSLocalizedString("browser.agent.tool.returnToStartPage", value: "Returned tabs to start pages", comment: "Browser Agent - Tool summary: took grouped tabs back to their start pages")
+        }
+        if name == "set_start_page" {
+            return failed ? NSLocalizedString("browser.agent.tool.setStartPage.failed", value: "Couldn't set start pages", comment: "Browser Agent - Tool summary after failure: remembering current pages as the grouped tabs' start pages")
+                : running ? NSLocalizedString("browser.agent.tool.setStartPage.running", value: "Setting start pages", comment: "Browser Agent - Tool summary while running: remembering current pages as the grouped tabs' start pages")
+                : NSLocalizedString("browser.agent.tool.setStartPage", value: "Set start pages", comment: "Browser Agent - Tool summary: remembered current pages as the grouped tabs' start pages")
+        }
         if name == "drag" {
             return failed ? NSLocalizedString("browser.agent.tool.drag.failed", value: "Couldn't drag element", comment: "Browser Agent - Tool summary after failure or denial: dragging a web page element with the mouse")
                 : running ? NSLocalizedString("browser.agent.tool.drag.running", value: "Dragging element", comment: "Browser Agent - Tool summary while running: dragging a web page element with the mouse")

@@ -276,9 +276,10 @@ extension AgentSpaceRouter {
     /// `agentSpace.spaces.listTabs` — a user Space's open tabs (its window's
     /// full listable inventory: normal, open pinned, and bookmark-opened
     /// tabs alike) in the order the window shows them, as {tabId, url,
-    /// title, active, kind, group?} with `kind` one of normal|pinned|bookmark
+    /// title, active, kind, group?, startPage?} with `kind` one of normal|pinned|bookmark
     /// and `group` {token, title, color, collapsed} on a grouped tab (an
-    /// empty title is an unnamed group). Fails when the Space has no open window
+    /// empty title is an unnamed group). `startPage` is present on a tab that
+    /// can return to its start page. Fails when the Space has no open window
     /// (only live windows have a tab strip to read) and `window_not_ready`
     /// when the window exists but its state has not attached yet — a
     /// transient worth retrying, never a silent empty list. An optional
@@ -315,6 +316,9 @@ extension AgentSpaceRouter {
                 ]
                 if entry.tab.crashState != nil {
                     row["crashed"] = true
+                }
+                if entry.tab.canReturnToGroupStartPage {
+                    row["startPage"] = entry.tab.groupStartPage
                 }
                 if entry.tab.appAddress?.app.hostsChatPanel == true, state.canShowChatPanel(for: entry.tab) {
                     row["mountOnly"] = true
@@ -581,6 +585,40 @@ extension AgentSpaceRouter {
             } catch {
                 return failure(error.localizedDescription)
             }
+        }
+    }
+
+    static func handleSpacesReturnToStartPage(context: ExtensionMessageContext) -> String? {
+        handleSpacesStartPageChange(context: context, resultKey: "returned") {
+            $0.returnGroupedTabsToStartPage(tabIds: $1)
+        }
+    }
+
+    static func handleSpacesSetStartPage(context: ExtensionMessageContext) -> String? {
+        handleSpacesStartPageChange(context: context, resultKey: "set") {
+            $0.setGroupedTabsStartPage(tabIds: $1)
+        }
+    }
+
+    private static func handleSpacesStartPageChange(
+        context: ExtensionMessageContext, resultKey: String,
+        change: @MainActor (BrowserState, [Int]) -> [BrowserState.StartPageChange]
+    ) -> String? {
+        guard let obj = json(context.payload), let windowId = obj["windowId"] as? Int,
+              let tabIds = obj["tabIds"] as? [Int], !tabIds.isEmpty else { return invalid() }
+        return MainActor.assumeIsolated {
+            guard let state = windowSpace(windowId: windowId)?.state else { return failure("window_not_open") }
+            var changed: [[String: Any]] = []
+            var skipped: [[String: Any]] = []
+            for result in change(state, tabIds) {
+                switch result {
+                case let .changed(tabId, url):
+                    changed.append(["tabId": tabId, "url": url])
+                case let .skipped(tabId, reason):
+                    skipped.append(["tabId": tabId, "reason": reason.rawValue])
+                }
+            }
+            return encode(["ok": true, resultKey: changed, "skipped": skipped])
         }
     }
 

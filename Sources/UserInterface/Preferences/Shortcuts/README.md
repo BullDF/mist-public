@@ -240,7 +240,7 @@ rebinding or disablement, as described below.
 
 ### Product-Disabled Shortcut Commands
 
-The menu-only policy includes tab selection (numbered, next/previous and move),
+The menu-only policy includes tab selection (numbered, last and move),
 Minimize, Hide and Hide Others, Downloads, Clear Browsing Data, Back/Forward/Home,
 Stop, Search the Web, History, Bookmark All Tabs, Space navigation and creation,
 New Chat, Use Selection for Find, spelling commands, Full Screen,
@@ -422,7 +422,8 @@ It does not register global shortcuts.
     The separate `IDC_CYCLE_TO_NEXT_TAB/PREV_TAB` pair is an explicit exception:
     Phi always clears it because its Tab Switcher owns Ctrl-Tab navigation.
     Rebinding or disabling the switcher must not revive another cycling engine.
-    The independent `IDC_SELECT_*` commands are also disabled by product policy.
+    The independent `IDC_SELECT_*` commands are disabled by product policy,
+    except Select Next/Previous Tab, which keep only Mist's Command-Shift-J/K.
   - An explicit disable returns an empty key equivalent and zero modifiers.
   - An assigned override returns `ShortcutsKey.menuKeyEquivalent`, never the raw
     stored character/modifier pair.
@@ -601,12 +602,14 @@ Save Page remains available as a menu action. Phi's native File-menu hook clears
 its keyboard equivalent even if a legacy configuration contains an override;
 it has no ordinary settings row without a discovered binding or saved override.
 
-Mist always exports `productDefaultCommands` (Zoom In, Duplicate Tab and Open DevTools) to
+Mist always exports `productDefaultCommands` (Zoom In, Duplicate Tab, Open DevTools and
+Select Next/Previous Tab) to
 Chromium, even without a saved override. These defaults replace every built-in
 alias. A custom or disabled user override wins. An exclusion that excludes the
 product default exports a disable; any other exclusion inherits Mist's default,
 so it exports the product default rather than Chromium's built-in key.
-Restoring defaults exports Command-equals, Command-Y and Command-Shift-I again.
+Restoring defaults exports Command-equals, Command-Y, Command-Shift-I and
+Command-Shift-J/K again.
 
 The existing override bridge still applies explicit user bindings to retained
 menu and hidden entries. User-created collisions continue through normal

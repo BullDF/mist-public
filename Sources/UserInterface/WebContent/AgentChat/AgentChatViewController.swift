@@ -108,6 +108,12 @@ final class AgentChatViewController: NSViewController, MistAppPage {
         scroll.onRevealMarker = { [weak self] in self?.revealMarker($0) }
         scroll.textScale = textScale
         scroll.onFindChange = { [weak self] in self?.findBar.setCount(current: $0, total: $1) }
+        // After a copy on select, the caret goes back to the composer.
+        scroll.onCopy = { [weak self] in
+            guard let self, self.conversation != nil, let window = self.view.window,
+                  self.composer.editor.textView.window === window else { return }
+            window.makeFirstResponder(self.composer.editor.textView)
+        }
         if findBar.isOpen {
             scroll.setFindQuery(findBar.query)
             scroll.findSearch(from: .visible)
@@ -675,6 +681,8 @@ final class AgentChatTranscriptScroll: NSScrollView {
     private weak var selectionPress: NSView?
     /// Where a selection made with the mouse is copied; tests pass their own.
     var copyPasteboard = NSPasteboard.general
+    /// Called after a selection made with the mouse is copied.
+    var onCopy: (() -> Void)?
     /// Mouse downs in the window and copied selections; either cancels the collapse a click scheduled.
     private var clicks = 0
     /// Whether the trackpad gesture under way began over this transcript; its later events don't hit-test again.
@@ -867,6 +875,7 @@ final class AgentChatTranscriptScroll: NSScrollView {
         clicks += 1
         copyToast.show(AgentChatStrings.copiedCharacters(pasteboard.string(forType: .string)?.count ?? 0))
         placeCopyToast()
+        onCopy?()
     }
 
     /// At the column's trailing edge over the transcript's bottom, beside the jump button, or above it in a column too
@@ -3145,6 +3154,11 @@ final class AgentChatTextView: NSTextView {
         return written
     }
     private(set) var codeButtons: [Int: AgentChatCopyButton] = [:]
+    private(set) var tableButtons: [Int: AgentChatCopyButton] = [:]
+    /// Each table's frame, keyed like its Copy button.
+    private var tableFrames: [Int: NSRect] = [:]
+    private var hoveredTable: Int?
+    private var tableHoverArea: NSTrackingArea?
     private var storageObserver: NSObjectProtocol?
 
     override init(frame frameRect: NSRect, textContainer container: NSTextContainer?) {
@@ -3219,14 +3233,17 @@ final class AgentChatTextView: NSTextView {
         // SwiftUI fills a new row's text view before giving it a width, and laying the text out in a 1 pt container
         // put each character on its own line: 110 ms for a 28 KB command. Its first width reruns this from `layout()`.
         guard bounds.width >= 1, let storage = textStorage, let manager = layoutManager, let container = textContainer else { return }
-        if codeButtons.isEmpty {
-            var hasCodeBlock = false
-            storage.enumerateAttribute(.markdownCodeBlock, in: NSRange(location: 0, length: storage.length)) { value, _, stop in
-                if value != nil { hasCodeBlock = true; stop.pointee = true }
+        if codeButtons.isEmpty && tableButtons.isEmpty {
+            var hasBlock = false
+            for key in [NSAttributedString.Key.markdownCodeBlock, .markdownTable] where !hasBlock {
+                storage.enumerateAttribute(key, in: NSRange(location: 0, length: storage.length)) { value, _, stop in
+                    if value != nil { hasBlock = true; stop.pointee = true }
+                }
             }
-            guard hasCodeBlock else { return }
+            guard hasBlock else { return }
         }
         manager.ensureLayout(for: container)
+        updateTableControls(storage: storage, manager: manager)
         var live = Set<Int>()
         var ordinal = 0
         storage.enumerateAttribute(.markdownCodeBlock, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
@@ -3254,6 +3271,76 @@ final class AgentChatTextView: NSTextView {
         }
     }
 
+    /// A table's Copy button sits at the right of its header row and shows only while the pointer is over the table.
+    /// It copies the table as Markdown text and as an HTML table.
+    private func updateTableControls(storage: NSTextStorage, manager: NSLayoutManager) {
+        var live = Set<Int>()
+        var ordinal = 0
+        storage.enumerateAttribute(.markdownTable, in: NSRange(location: 0, length: storage.length)) { value, range, _ in
+            guard let descriptor = value as? MarkdownTable else { return }
+            let key = ordinal
+            ordinal += 1
+            live.insert(key)
+            let button: AgentChatCopyButton
+            if let existing = self.tableButtons[key] { button = existing }
+            else {
+                button = AgentChatCopyButton(label: NSLocalizedString("browser.agentChat.copyTable", value: "Copy table", comment: "Chat table - Copy button accessibility label and tooltip"))
+                self.tableButtons[key] = button
+                self.addSubview(button)
+            }
+            button.html = descriptor.html
+            button.text = descriptor.markdown
+            button.tint = descriptor.foreground
+            let glyph = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil).location
+            let origin = self.textContainerOrigin
+            let table = manager.boundsRect(for: descriptor.table, at: glyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y)
+            let headerCell = (storage.attribute(.paragraphStyle, at: range.location, effectiveRange: nil) as? NSParagraphStyle)?.textBlocks.last
+            let header = headerCell.map { manager.boundsRect(for: $0, at: glyph, effectiveRange: nil).offsetBy(dx: origin.x, dy: origin.y) } ?? table
+            self.tableFrames[key] = table
+            button.frame = NSRect(x: max(table.minX, table.maxX - MarkdownTable.copyButtonInset - 24), y: header.minY + (header.height - 22) / 2, width: 24, height: 22)
+        }
+        for key in Array(tableButtons.keys) where !live.contains(key) {
+            tableButtons.removeValue(forKey: key)?.removeFromSuperview()
+            tableFrames.removeValue(forKey: key)
+        }
+        if !tableButtons.isEmpty && tableHoverArea == nil { updateTrackingAreas() }
+        showTableButton(hoveredTable.flatMap { live.contains($0) ? $0 : nil })
+    }
+
+    override func updateTrackingAreas() {
+        super.updateTrackingAreas()
+        if let tableHoverArea { removeTrackingArea(tableHoverArea) }
+        tableHoverArea = nil
+        guard !tableButtons.isEmpty else { return }
+        let area = NSTrackingArea(rect: .zero, options: [.mouseEnteredAndExited, .mouseMoved, .activeInKeyWindow, .inVisibleRect], owner: self)
+        addTrackingArea(area)
+        tableHoverArea = area
+        // A rebuilt area sends no exit for a pointer it already lost; like the area, a window that isn't key shows none.
+        noteTableHover(at: window.flatMap { $0.isKeyWindow ? convert($0.mouseLocationOutsideOfEventStream, from: nil) : nil })
+    }
+
+    override func mouseEntered(with event: NSEvent) {
+        guard event.trackingArea === tableHoverArea else { return super.mouseEntered(with: event) }
+        noteTableHover(at: convert(event.locationInWindow, from: nil))
+    }
+
+    override func mouseExited(with event: NSEvent) {
+        guard event.trackingArea === tableHoverArea else { return super.mouseExited(with: event) }
+        noteTableHover(at: nil)
+    }
+
+    private func noteTableHover(at point: NSPoint?) {
+        showTableButton(point.flatMap { point in tableFrames.first { visibleRect.contains(point) && $0.value.contains(point) }?.key })
+    }
+
+    private func showTableButton(_ key: Int?) {
+        hoveredTable = key
+        for (index, button) in tableButtons {
+            let hidden = index != key || tableFrames[index]?.isEmpty != false
+            if button.isHidden != hidden { button.isHidden = hidden }
+        }
+    }
+
     private func blockRect(_ descriptor: MarkdownCodeBlock, range: NSRange) -> NSRect {
         guard let manager = layoutManager else { return .zero }
         let glyphs = manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil)
@@ -3269,8 +3356,10 @@ final class AgentChatTextView: NSTextView {
 
     override func mouseMoved(with event: NSEvent) {
         let point = convert(event.locationInWindow, from: nil)
+        if !tableButtons.isEmpty { noteTableHover(at: point) }
         // The text view would otherwise set its I-beam over the Copy buttons it hosts.
-        if codeButtons.values.contains(where: { !$0.isHidden && $0.frame.contains(point) }) {
+        if codeButtons.values.contains(where: { !$0.isHidden && $0.frame.contains(point) })
+            || tableButtons.values.contains(where: { !$0.isHidden && $0.frame.contains(point) }) {
             NSCursor.pointingHand.set()
             return
         }
@@ -3322,6 +3411,8 @@ final class AgentChatCopyButton: NSButton {
     var text = "" {
         didSet { if text != oldValue { reset() } }
     }
+    /// A rich copy beside `text`, for apps that paste formatting.
+    var html: String?
     private var resetTask: Task<Void, Never>?
     private(set) var copied = false
     private var hovered = false
@@ -3380,6 +3471,7 @@ final class AgentChatCopyButton: NSButton {
 
     func copyText(to pasteboard: NSPasteboard) {
         pasteboard.clearContents()
+        if let html { pasteboard.setString(html, forType: .html) }
         pasteboard.setString(text, forType: .string)
         resetTask?.cancel()
         copied = true

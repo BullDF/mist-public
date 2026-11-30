@@ -20,10 +20,12 @@ enum MistSidebarAgentSections {
         Set(state.normalTabs.compactMap { folderToken(for: $0, in: state) })
     }
 
+    /// The section's tabs in sidebar order: each chat, then its folder's tabs.
     static func membersIncludingFolders(in state: BrowserState) -> [Tab] {
-        let chats = members(in: state.normalTabs, splits: state.splits, isIncognito: state.isIncognito)
-        let tokens = Set(chats.compactMap { folderToken(for: $0, in: state) })
-        return chats + state.normalTabs.filter { $0.groupToken.map(tokens.contains) == true }
+        members(in: state.normalTabs, splits: state.splits, isIncognito: state.isIncognito).flatMap { chat in
+            guard let token = folderToken(for: chat, in: state) else { return [chat] }
+            return [chat] + state.normalTabs.filter { $0.groupToken == token }
+        }
     }
 
     private static let removedLegacyKeys: Void = {

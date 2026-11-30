@@ -1084,6 +1084,61 @@ final class AgentChatViewControllerTests: XCTestCase {
         XCTAssertNil(second.superview)
     }
 
+    /// A table's Copy button sits at the right of its header row, shows only while the pointer is over the table, and
+    /// copies the table as Markdown and HTML.
+    func testTableCopyButtonShowsOnHoverAndCopiesMarkdownAndHTML() throws {
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 340, height: 400), styleMask: [.titled], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false
+        defer { window.close() }
+        let view = AgentChatTextView(frame: NSRect(x: 0, y: 0, width: 340, height: 400), textContainer: nil)
+        view.textContainerInset = .zero
+        view.textContainer?.lineFragmentPadding = 0
+        view.textContainer?.containerSize = NSSize(width: 340, height: CGFloat.greatestFiniteMagnitude)
+        window.contentView?.addSubview(view)
+        let renderer = MarkdownRenderer(nsFont: .systemFont(ofSize: 14), nsFontHeading: .boldSystemFont(ofSize: 20),
+            nsFontSubheading: .boldSystemFont(ofSize: 17), nsFontSmall: .monospacedSystemFont(ofSize: 12.5, weight: .regular),
+            textNS: .labelColor, dimNS: .secondaryLabelColor)
+        view.textStorage?.setAttributedString(renderer.markdownRuns("Intro\n\n| A | B |\n|---|---:|\n| 1 | 2 |\n\nAfter", color: .labelColor))
+        view.updateCodeControls()
+        XCTAssertTrue(view.codeButtons.isEmpty)
+        let button = try XCTUnwrap(view.tableButtons[0])
+        XCTAssertEqual(view.tableButtons.count, 1)
+        XCTAssertEqual(button.accessibilityLabel(), "Copy table")
+        XCTAssertTrue(button.isHidden)
+        let manager = try XCTUnwrap(view.layoutManager)
+        func lineRect(_ text: String) -> NSRect {
+            let range = (view.string as NSString).range(of: text)
+            return manager.boundingRect(forGlyphRange: manager.glyphRange(forCharacterRange: range, actualCharacterRange: nil), in: view.textContainer!)
+        }
+        XCTAssertEqual(button.frame.maxX, 334, accuracy: 1)
+        XCTAssertGreaterThan(button.frame.midY, lineRect("A").minY)
+        XCTAssertLessThan(button.frame.midY, lineRect("A").maxY + 8)
+        XCTAssertLessThanOrEqual(lineRect("B").maxX + 4, button.frame.minX, "A right-aligned last header ends clear of the button")
+        XCTAssertEqual(lineRect("B").maxX, lineRect("2").maxX, accuracy: 0.5, "Its values keep the header's edge")
+        func move(to point: NSPoint) throws {
+            view.mouseMoved(with: try XCTUnwrap(NSEvent.mouseEvent(with: .mouseMoved, location: view.convert(point, to: nil), modifierFlags: [],
+                timestamp: 0, windowNumber: window.windowNumber, context: nil, eventNumber: 0, clickCount: 0, pressure: 0)))
+        }
+        try move(to: NSPoint(x: lineRect("1").midX, y: lineRect("1").midY))
+        XCTAssertFalse(button.isHidden)
+        try move(to: NSPoint(x: button.frame.midX, y: button.frame.midY))
+        XCTAssertFalse(button.isHidden)
+        try move(to: NSPoint(x: lineRect("After").midX, y: lineRect("After").midY))
+        XCTAssertTrue(button.isHidden)
+        try move(to: NSPoint(x: lineRect("Intro").midX, y: lineRect("Intro").midY))
+        XCTAssertTrue(button.isHidden)
+        let pasteboard = NSPasteboard.withUniqueName()
+        defer { pasteboard.releaseGlobally() }
+        button.copyText(to: pasteboard)
+        XCTAssertEqual(pasteboard.string(forType: .string), "| A | B |\n| --- | ---: |\n| 1 | 2 |")
+        XCTAssertEqual(pasteboard.string(forType: .html),
+                       "<meta charset=\"utf-8\"><table><tr><th>A</th><th style=\"text-align:right\">B</th></tr><tr><td>1</td><td style=\"text-align:right\">2</td></tr></table>")
+        view.textStorage?.setAttributedString(renderer.markdownRuns("Plain reply", color: .labelColor))
+        view.updateCodeControls()
+        XCTAssertTrue(view.tableButtons.isEmpty)
+        XCTAssertNil(button.superview)
+    }
+
     func testOneLineReplyMeasuresOneContentLineAndInsets() throws {
         let renderer = MarkdownRenderer(nsFont: .systemFont(ofSize: 14), nsFontHeading: .boldSystemFont(ofSize: 20),
             nsFontSubheading: .boldSystemFont(ofSize: 17), nsFontSmall: .systemFont(ofSize: 12), textNS: .labelColor, dimNS: .secondaryLabelColor)
@@ -1387,6 +1442,8 @@ final class AgentChatViewControllerTests: XCTestCase {
         let pasteboard = NSPasteboard(name: .init("mist-tests-\(UUID().uuidString)"))
         defer { pasteboard.releaseGlobally() }
         scroll.copyPasteboard = pasteboard
+        var copies = 0
+        scroll.onCopy = { copies += 1 }
         window.contentView = scroll
         scroll.setContent(AgentChatTranscriptRows(conversation: conversation))
         window.makeKeyAndOrderFront(nil)
@@ -1423,8 +1480,10 @@ final class AgentChatViewControllerTests: XCTestCase {
             label.setAccessibilitySelectedTextRange(NSRange(location: 5, length: 4))
         }, "this")
         XCTAssertEqual(label.accessibilitySelectedTextRange().length, 0)
+        XCTAssertEqual(copies, 2)
         // A plain click selects nothing and copies nothing.
         XCTAssertNil(try select(in: text) {})
+        XCTAssertEqual(copies, 2)
     }
 
     func testCommandOutputExpansionUpdatesMeasuredHeight() throws {

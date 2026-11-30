@@ -226,7 +226,7 @@ test('Slack definitions merge unchanged, filter names and collisions, and cache 
     slackDefinition('slack_BAD'), slackDefinition('slack_'), slackDefinition('slack_bad-name'), read), slackOptions)
   for (let id = 1; id <= 2; id++) {
     const listed = (await f.server.dispatch(request(id, 'tools/list'))).result.tools
-    assert.equal(listed.length, 57)
+    assert.equal(listed.length, 59)
     assert.deepEqual(listed.slice(-2), [read, slackSend])
     assert.equal(listed.filter(t => t.name === 'list_tabs').length, 1)
   }
@@ -249,7 +249,7 @@ test('Slack discovery logs and retries failures and empty lists on the next tool
     if (attempt === 1) throw new Error('agentSpace.slack.tools: timed out after 20000ms')
     return { ok: true, tools: attempt === 2 ? [] : [slackSend] }
   } }, slackOptions)
-  for (const [index, count] of [55, 55, 56, 56].entries()) {
+  for (const [index, count] of [57, 57, 58, 58].entries()) {
     assert.equal((await f.server.dispatch(request(index, 'tools/list'))).result.tools.length, count)
   }
   assert.equal(attempt, 3)
@@ -1286,7 +1286,7 @@ test('tools/list exposes the exact tool set, schemas, and annotations without bi
   const { server, calls } = fixture()
   const { result: { tools } } = await server.dispatch(request(1, 'tools/list'))
   assert.deepEqual(tools.map(t => t.name), [
-    'list_tabs', 'group_tabs', 'use_tab', 'open_tab', 'navigate', 'reload', 'go_back', 'go_forward', 'snapshot', 'read_page', 'evaluate', 'read_console', 'read_network', 'click', 'drag', 'hover', 'fill',
+    'list_tabs', 'group_tabs', 'return_to_start_page', 'set_start_page', 'use_tab', 'open_tab', 'navigate', 'reload', 'go_back', 'go_forward', 'snapshot', 'read_page', 'evaluate', 'read_console', 'read_network', 'click', 'drag', 'hover', 'fill',
     'type_text', 'upload_files', 'press_key', 'select_option', 'select_text', 'scroll', 'scroll_until', 'wait_for', 'handle_dialog', 'close_tab', 'screenshot', 'save_page', 'export_bookmarks', 'list_downloads', 'search_history', 'save_screenshot', 'start_recording', 'stop_recording', 'list_agents', 'mount_to_tab', 'unmount_from_tab', 'list_mail_accounts', 'list_mail', 'search_mail', 'read_mail', 'write_mail_draft', 'send_mail', 'update_mail', 'message_agent', 'spawn_agent', 'read_agent', 'stop_agent', 'close_agent', 'schedule_prompt', 'list_schedules', 'cancel_schedule', 'notify', 'hand_off',
   ])
   for (const [name, properties] of [['start_recording', { path: { type: 'string', minLength: 1 }, overwrite: { type: 'boolean' } }], ['stop_recording', {}]]) {
@@ -1299,6 +1299,10 @@ test('tools/list exposes the exact tool set, schemas, and annotations without bi
     properties: { url: { type: 'string', minLength: 1 }, groupId: { type: 'string', minLength: 1 }, ungrouped: { type: 'boolean' } },
     allOf: [{ not: { required: ['groupId', 'ungrouped'] } }],
   })
+  const setStartPage = tools.find(tool => tool.name === 'set_start_page').inputSchema
+  assert.deepEqual(setStartPage, tools.find(tool => tool.name === 'return_to_start_page').inputSchema)
+  assert.deepEqual(setStartPage.anyOf, [{ required: ['tabIds'] }, { required: ['groupId'] }])
+  assert.deepEqual(setStartPage.allOf, [{ not: { required: ['tabIds', 'groupId'] } }])
   const readonly = new Set(['list_tabs', 'use_tab', 'scroll', 'scroll_until', 'hover', 'select_text', 'snapshot', 'read_page', 'read_console', 'read_network', 'list_downloads', 'search_history', 'wait_for', 'screenshot', 'list_agents', 'read_agent', 'list_mail_accounts', 'list_mail', 'search_mail', 'read_mail', 'list_schedules'])
   for (const name of ['snapshot', 'read_page']) assert.deepEqual(tools.find(t => t.name === name).inputSchema.properties.tabId, tools.find(t => t.name === 'use_tab').inputSchema.properties.tabId)
   for (const name of ['press_key', 'click']) {
@@ -1571,6 +1575,89 @@ test('group_tabs refuses folders, pinned tabs, bookmarks, Mist apps and malforme
     assert.equal((await f.call('group_tabs', args)).result.isError, true, JSON.stringify(args))
   }
   assert.ok(!f.calls.some(c => /Group|TabGroup/.test(c[0])))
+})
+
+test('return_to_start_page reports group and tab results without changing the working tab', async () => {
+  const startPage = 'https://example.com/start'
+  const group = { token: 'r1', title: 'Reading', color: 'blue', collapsed: false }
+  const f = fixture({ phiSend: async (method, payload) => {
+    if (['agentSpace.spaces.wakeTab', 'agentSpace.spaces.workingTab'].includes(method)) return { ok: true }
+    assert.equal(method, 'agentSpace.spaces.returnToStartPage')
+    assert.equal(payload.windowId, 42)
+    return {
+      ok: true,
+      returned: payload.tabIds.includes(3) ? [{ tabId: 3, url: startPage }] : [],
+      skipped: payload.tabIds.includes(2) ? [{ tabId: 2, reason: 'at_start_page' }] : [],
+    }
+  } })
+  f.state.rows[1].group = group
+  Object.assign(f.state.rows[2], { group, startPage })
+  f.state.rows[3].group = { ...group, token: 'f1', title: 'Agent tabs⁠' }
+  assert.equal(decode(await f.call('use_tab', { tabId: 2 })).tab.tabId, 2)
+  f.calls.length = 0
+
+  const members = decode(await f.call('list_tabs')).tabs.find(entry => entry.groupId === 'r1').tabs
+  assert.equal(members[0].working, true)
+  assert.equal(Object.hasOwn(members[0], 'startPage'), false)
+  assert.equal(members[1].startPage, startPage)
+  const skipped = [{ tabId: 2, reason: 'already on its start page' }]
+  assert.deepEqual(decode(await f.call('return_to_start_page', { groupId: 'r1' })),
+    { returned: [{ tabId: 3, url: startPage }], skipped })
+  assert.deepEqual(decode(await f.call('return_to_start_page', { tabIds: [2] })),
+    { returned: [], skipped, note: 'No tab needed returning to its start page.' })
+  for (const [args, error] of [
+    [{}, /exclusively/], [{ groupId: 'r1', tabIds: [2] }, /exclusively/], [{ tabIds: [] }, /Invalid/],
+    [{ tabIds: [999] }, /no longer in this window/], [{ groupId: 'missing' }, /No tab group/],
+    [{ groupId: 'f1' }, /tab folder/],
+  ]) assert.match(decode(await f.call('return_to_start_page', args)).error, error)
+  assert.deepEqual(f.calls.filter(([name]) => name === 'phiSend').map(([, method, payload]) => [method, payload]),
+    [['agentSpace.spaces.returnToStartPage', { windowId: 42, tabIds: [2, 3] }],
+      ['agentSpace.spaces.returnToStartPage', { windowId: 42, tabIds: [2] }]])
+  assert.ok(!f.calls.some(([name]) => name === 'switchTab'))
+  assert.equal(f.state.attached, 'page2')
+})
+
+test('set_start_page reports group and tab results without changing the working tab', async () => {
+  const startPage = 'https://example.com/start'
+  const currentPage = 'https://other.example/'
+  const group = { token: 'r1', title: 'Reading', color: 'blue', collapsed: false }
+  const command = 'agentSpace.spaces.setStartPage'
+  const f = fixture({ phiSend: async (method, payload) => {
+    if (['agentSpace.spaces.wakeTab', 'agentSpace.spaces.workingTab'].includes(method)) return { ok: true }
+    assert.equal(method, command)
+    return {
+      ok: true,
+      set: payload.tabIds.includes(3) ? [{ tabId: 3, url: currentPage }] : [],
+      skipped: payload.tabIds.filter(id => id !== 3).map(tabId => ({
+        tabId, reason: tabId === 9 ? 'not_a_page' : 'at_start_page',
+      })),
+    }
+  } })
+  f.state.rows[1].group = group
+  Object.assign(f.state.rows[2], { group, startPage })
+  f.state.rows.push(
+    { tabId: 9, targetId: 'page9', title: 'Blank', url: 'about:blank', group, startPage },
+    { tabId: 10, targetId: 'page10', title: 'Agent page', url: 'https://example.com/agent',
+      group: { ...group, token: 'f1', title: 'Agent tabs⁠' } },
+  )
+  assert.equal(decode(await f.call('use_tab', { tabId: 2 })).tab.tabId, 2)
+  f.calls.length = 0
+
+  const alreadyAtStart = { tabId: 2, reason: 'already on its start page' }
+  const blank = { tabId: 9, reason: 'on a blank or New Tab page' }
+  assert.deepEqual(decode(await f.call('set_start_page', { groupId: 'r1' })),
+    { set: [{ tabId: 3, url: currentPage }], skipped: [alreadyAtStart, blank] })
+  assert.deepEqual(decode(await f.call('set_start_page', { tabIds: [9, 2] })),
+    { set: [], skipped: [blank, alreadyAtStart], note: 'No tab’s start page needed changing.' })
+  for (const [args, error] of [
+    [{}, /exclusively/], [{ groupId: 'r1', tabIds: [2] }, /exclusively/], [{ tabIds: [] }, /Invalid/],
+    [{ tabIds: [999] }, /no longer in this window/], [{ groupId: 'missing' }, /No tab group/],
+    [{ groupId: 'f1' }, /tab folder, which has no start pages/],
+  ]) assert.match(decode(await f.call('set_start_page', args)).error, error)
+  assert.deepEqual(f.calls.filter(([name]) => name === 'phiSend').map(([, method, payload]) => [method, payload]),
+    [[command, { windowId: 42, tabIds: [2, 3, 9] }], [command, { windowId: 42, tabIds: [9, 2] }]])
+  assert.ok(!f.calls.some(([name]) => name === 'switchTab'))
+  assert.equal(f.state.attached, 'page2')
 })
 
 test('use_tab wakes dormant contents before attaching without changing selection', async () => {
@@ -2272,7 +2359,7 @@ test('actual CLI supports stdio handshake without connecting to a real socket', 
   const replies = result.stdout.trim().split('\n').map(JSON.parse)
   assert.deepEqual(replies.map(r => r.id), [1, 2, 3])
   assert.equal(replies[0].result.protocolVersion, 'future-version')
-  assert.equal(replies[1].result.tools.length, 55)
+  assert.equal(replies[1].result.tools.length, 57)
 })
 
 test('actual CLI lists Slack tools over /phi-agent alone while Mist refuses a turn\'s browser connections', async () => {

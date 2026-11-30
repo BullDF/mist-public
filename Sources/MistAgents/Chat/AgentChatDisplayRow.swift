@@ -109,7 +109,7 @@ enum AgentChatDisplayRow: Identifiable, Equatable {
 enum AgentChatToolGroupKind: Hashable {
     case read, search, shell, fetch, web, memory, recall, sleep, imageGeneration
     case browserRead, browserScreenshot, browserClick, browserDrag, browserHover, browserType, browserKey, browserOption, browserSelectText, browserUpload, browserOpen, browserReload
-    case browserScroll, browserWait, browserDialog, browserTabs, browserGroup, browserConnect, browserClose, browserScript, browserLogs, browserDownloads, browserHistory, pagesSaved
+    case browserScroll, browserWait, browserDialog, browserTabs, browserGroup, browserStartPage, browserSetStartPage, browserConnect, browserClose, browserScript, browserLogs, browserDownloads, browserHistory, pagesSaved
     case screenshotsSaved, recordingStarted, recordingsSaved, bookmarksExported, chatMounted, chatUnmounted
     case monitor, stopTask, toolSearch, skill, message, agents, code
     case spawnAgent, readAgent, stopAgent, closeAgent, mailList, mailSearch, mailRead, mailDraft, mailSend, mailChange
@@ -133,6 +133,8 @@ enum AgentChatToolGroupKind: Hashable {
         case .browserClick: "cursorarrow.click"
         case .browserDrag: "hand.draw"
         case .browserGroup: "rectangle.stack"
+        case .browserStartPage: "arrow.uturn.backward"
+        case .browserSetStartPage: "flag"
         case .browserScript: "curlybraces"
         case .browserLogs: "list.bullet.rectangle"
         case .browserDownloads: "arrow.down.circle"
@@ -225,6 +227,8 @@ enum AgentChatToolGroupKind: Hashable {
         case "mcp__mistbrowser__search_history": self = .browserHistory
         case "mcp__mistbrowser__list_tabs": self = .browserTabs
         case "mcp__mistbrowser__group_tabs": self = .browserGroup
+        case "mcp__mistbrowser__return_to_start_page": self = .browserStartPage
+        case "mcp__mistbrowser__set_start_page": self = .browserSetStartPage
         case "mcp__mistbrowser__list_agents": self = .agents
         case "mcp__mistbrowser__list_mail_accounts", "mcp__mistbrowser__list_mail": self = .mailList
         case "mcp__mistbrowser__search_mail": self = .mailSearch

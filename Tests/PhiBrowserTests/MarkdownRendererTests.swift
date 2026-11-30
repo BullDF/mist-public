@@ -82,6 +82,10 @@ final class MarkdownRendererTests: XCTestCase {
             let y = b.removeValue(forKey: .markdownCodeBlock) as? MarkdownCodeBlock
             XCTAssertEqual(x?.code, y?.code, source, file: file, line: line)
             XCTAssertEqual(x?.language, y?.language, source, file: file, line: line)
+            let xTable = a.removeValue(forKey: .markdownTable) as? MarkdownTable
+            let yTable = b.removeValue(forKey: .markdownTable) as? MarkdownTable
+            XCTAssertEqual(xTable?.markdown, yTable?.markdown, source, file: file, line: line)
+            XCTAssertEqual(xTable?.html, yTable?.html, source, file: file, line: line)
             XCTAssertEqual(a as NSDictionary, b as NSDictionary, source, file: file, line: line)
         }
     }
@@ -590,7 +594,7 @@ final class MarkdownRendererTests: XCTestCase {
         XCTAssertEqual(header.table.numberOfColumns, 2)
         XCTAssertEqual(header.table.layoutAlgorithm, .fixedLayoutAlgorithm, "MarkdownTextTable sets its own column widths")
         let table = try XCTUnwrap(header.table as? MarkdownTextTable)
-        XCTAssertEqual(table.insets, [21, 22], "Padding and borders, plus the outer right border on the last column")
+        XCTAssertEqual(table.insets, [21, 45], "Padding and borders, plus the outer right border and the Copy button's room on the last column")
         XCTAssertEqual(table.maximumWidths.count, 2)
         XCTAssertGreaterThan(table.maximumWidths[1], table.maximumWidths[0], "`Long` is wider than `A`")
         XCTAssertEqual(table.cells.count, 4)
@@ -613,6 +617,21 @@ final class MarkdownRendererTests: XCTestCase {
         XCTAssertEqual(renderer.parseMarkdown("| L | C | R |\n|:---|:---:|---:|"), [.table([["L", "C", "R"]], [.left, .center, .right])])
         let longIndex = (text.string as NSString).range(of: "Long").location
         XCTAssertEqual(try style(text, at: longIndex).alignment, .center, "`:---:` centers its column")
+        var range = NSRange()
+        let descriptor = try XCTUnwrap(text.attribute(.markdownTable, at: 0, longestEffectiveRange: &range, in: NSRange(location: 0, length: text.length)) as? MarkdownTable)
+        XCTAssertTrue(descriptor.table === header.table)
+        XCTAssertEqual(range, NSRange(location: 0, length: (text.string as NSString).range(of: "\u{200B}").location), "Every cell, not the spacer")
+    }
+
+    /// A table's Copy button copies it as Markdown, as written, and as an HTML table of what it displays.
+    func testTableCopiesAsMarkdownAndHTML() throws {
+        let source = "| A | `x|y` | C |\n|:---|:---:|---:|\n| **B** & 1 < 2 | a\\|b |"
+        let text = renderer.markdownRuns(source, color: .labelColor)
+        let table = try XCTUnwrap(text.attribute(.markdownTable, at: 0, effectiveRange: nil) as? MarkdownTable)
+        XCTAssertEqual(table.markdown, "| A | `x|y` | C |\n| --- | :---: | ---: |\n| **B** & 1 < 2 | a\\|b |  |")
+        XCTAssertEqual(renderer.parseMarkdown(table.markdown), renderer.parseMarkdown(source + " |"), "The copy parses back to the same table")
+        XCTAssertEqual(table.html, "<meta charset=\"utf-8\"><table><tr><th>A</th><th style=\"text-align:center\">x|y</th><th style=\"text-align:right\">C</th></tr>"
+            + "<tr><td>B &amp; 1 &lt; 2</td><td style=\"text-align:center\">a|b</td><td style=\"text-align:right\"></td></tr></table>")
         XCTAssertEqual(try style(text).alignment, .left)
     }
 

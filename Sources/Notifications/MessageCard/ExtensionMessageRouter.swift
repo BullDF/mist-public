@@ -231,6 +231,12 @@ final class ExtensionMessageRouter {
         register(type: "agentSpace.spaces.wakeTab") { context in
             return AgentSpaceRouter.handleSpacesWakeTab(context: context)
         }
+        register(type: "agentSpace.spaces.returnToStartPage") { context in
+            return AgentSpaceRouter.handleSpacesReturnToStartPage(context: context)
+        }
+        register(type: "agentSpace.spaces.setStartPage") { context in
+            return AgentSpaceRouter.handleSpacesSetStartPage(context: context)
+        }
         register(type: "agentSpace.spaces.workingTab") { context in
             AgentSpaceRouter.handleSpacesWorkingTab(context: context)
         }

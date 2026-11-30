@@ -113,8 +113,14 @@ enum SlackMrkdwn {
     }
 
     static func chunks(_ markdown: String, limit: Int = 3900) -> [String] {
+        split(convert(markdown), limit: limit)
+    }
+
+    /// Splits mrkdwn into pieces of at most `limit` characters, at a paragraph or line break where one fits, closing
+    /// and reopening a code block it cuts.
+    static func split(_ mrkdwn: String, limit: Int) -> [String] {
         precondition(limit >= 16)
-        var remaining = convert(markdown), result: [String] = [], inCode = false
+        var remaining = mrkdwn, result: [String] = [], inCode = false
         while !remaining.isEmpty {
             let prefix = inCode ? "```\n" : ""
             if prefix.count + remaining.count <= limit {

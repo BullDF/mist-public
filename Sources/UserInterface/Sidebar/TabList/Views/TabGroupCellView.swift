@@ -856,7 +856,7 @@ final class TabGroupCellView: SidebarCellView {
 
         containerBorderOverlayView.isHidden = false
         containerBorderOverlayView.layer?.backgroundColor =
-            NSColor(resource: .sidebarTabHovered).cgColor
+            NSColor(resource: .sidebarTabGroupBackground).cgColor
         containerBorderOverlayView.layer?.borderColor =
             NSColor(resource: .commonBorder).cgColor
     }

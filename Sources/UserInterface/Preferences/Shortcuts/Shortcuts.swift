@@ -662,6 +662,8 @@ extension Shortcuts {
         .IDC_BOOKMARK_THIS_TAB: .init(characters: "d", modifiers: .command),
 
         // Tab
+        .IDC_SELECT_NEXT_TAB: .init(characters: "j", modifiers: [.command, .shift]),
+        .IDC_SELECT_PREVIOUS_TAB: .init(characters: "k", modifiers: [.command, .shift]),
         .IDC_DUPLICATE_TAB: .init(characters: "y", modifiers: .command),
         .IDC_TAB_SEARCH: .init(characters: "a", modifiers: [.command, .shift]),
         .PHI_SET_START_PAGE: .init(characters: "s", modifiers: [.command, .shift]),

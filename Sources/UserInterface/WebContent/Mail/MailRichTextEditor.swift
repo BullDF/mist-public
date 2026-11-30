@@ -29,9 +29,11 @@ class MailRichTextEditor: WKWebView, WKNavigationDelegate, NSFontChanging, NSCol
         configuration.defaultWebpagePreferences.allowsContentJavaScript = false
         configuration.websiteDataStore = .nonPersistent()
         configuration.userContentController.add(bridge, contentWorld: Self.world, name: "compose")
-        configuration.userContentController.addUserScript(WKUserScript(source: Self.editingScript + (compose ? "(true)" : "(false)"), injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: Self.world))
+        let dark = WKWebView.mailDarkModeFilterAvailable
+        configuration.userContentController.addUserScript(WKUserScript(source: Self.editingScript + "(\(compose), \(dark))", injectionTime: .atDocumentEnd, forMainFrameOnly: true, in: Self.world))
         super.init(frame: NSRect(x: 0, y: 0, width: 500, height: 400), configuration: configuration)
         navigationDelegate = self; bridge.editor = self
+        _ = enableMailDarkModeFilter()
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -153,7 +155,7 @@ class MailRichTextEditor: WKWebView, WKNavigationDelegate, NSFontChanging, NSCol
     enum EditorError: Error { case scriptUnavailable, invalidExport }
 
     static let editingScript = #"""
-    (compose => {
+    ((compose, dark) => {
       'use strict';
       const body = document.body;
       body.contentEditable = 'true';
@@ -161,8 +163,11 @@ class MailRichTextEditor: WKWebView, WKNavigationDelegate, NSFontChanging, NSCol
       const style = document.createElement('style');
       style.dataset.mistCompose = '';
       // The margin lives on html: a quoted original's `body{margin:0!important}` comes later and would put
-      // the text under the overlay scroll bar.
-      style.textContent = 'html{background:white!important;color:black!important;color-scheme:light;padding:20px!important}body{min-height:calc(100vh - 40px);margin:0!important;outline:none;overflow-wrap:anywhere;color:black!important;background:white!important}img{max-width:100%;height:auto}blockquote{border-left:2px solid #ccc;margin-left:0;padding-left:12px}';
+      // the text under the overlay scroll bar. In a dark appearance the page shows on the pane's card through
+      // WebKit's color filter, which inverts the lightness of colors and leaves images alone. The style is
+      // stripped on export, so recipients get the colors as written.
+      style.textContent = 'html{background:white!important;color:black!important;color-scheme:light;padding:20px!important}body{min-height:calc(100vh - 40px);margin:0!important;outline:none;overflow-wrap:anywhere;color:black!important;background:white!important}img{max-width:100%;height:auto}blockquote{border-left:2px solid #ccc;margin-left:0;padding-left:12px}'
+        + (dark ? '@media (prefers-color-scheme:dark){html,body{background:transparent!important}html{-apple-color-filter:apple-invert-lightness()}}' : '');
       document.head.appendChild(style);
       const post = value => window.webkit.messageHandlers.compose.postMessage(value);
       let savedRange = null, stateTimer = null;

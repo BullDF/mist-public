@@ -12,7 +12,6 @@ final class MailReaderViewController: NSViewController, WKNavigationDelegate, WK
     /// The header's text edge. The body's web view is inset to it on the left, so a message's own CSS can't
     /// put its content against the divider. On the right the web view reaches the pane's edge and the page
     /// pads its text to the same edge, so the overlay scroll bar draws in that margin instead of over the text.
-    /// A framed page keeps both insets and pads both sides.
     private static let textEdge: CGFloat = 24
     private let header = NSStackView()
     private let attachments = MailAttachmentCardsView(insets: NSEdgeInsets(top: 0, left: MailReaderViewController.textEdge, bottom: 14, right: MailReaderViewController.textEdge))
@@ -26,7 +25,8 @@ final class MailReaderViewController: NSViewController, WKNavigationDelegate, WK
     private var initialLoad = false
     private var loadToken = UUID()
     private var previewFile: URL?
-    private var bodyInsets: [NSLayoutConstraint] = []
+    /// Without WebKit's color filter, HTML stays on white in dark mode too.
+    private var adaptsToDarkMode = false
     private(set) var zoom: CGFloat = 1 { didSet { webView?.pageZoom = zoom; applyGutter() } }
     /// Page zoom scales CSS pixels, so the page's margin is set in them to stay `textEdge` points wide at every zoom.
     private var gutter: CGFloat { Self.textEdge / zoom }
@@ -42,11 +42,12 @@ final class MailReaderViewController: NSViewController, WKNavigationDelegate, WK
         configuration.websiteDataStore = .nonPersistent(); configuration.setURLSchemeHandler(scheme, forURLScheme: "mist-mail-cid")
         webView = MailBodyWebView(frame: .zero, configuration: configuration)
         webView.navigationDelegate = self; webView.uiDelegate = self; webView.pageZoom = zoom
+        adaptsToDarkMode = webView.enableMailDarkModeFilter()
         header.orientation = .vertical; header.alignment = .leading; header.spacing = 4
         header.edgeInsets = NSEdgeInsets(top: 22, left: Self.textEdge, bottom: 14, right: Self.textEdge)
         let body = NSView(); body.addSubview(webView); webView.translatesAutoresizingMaskIntoConstraints = false
-        bodyInsets = [webView.topAnchor.constraint(equalTo: body.topAnchor), webView.bottomAnchor.constraint(equalTo: body.bottomAnchor), webView.trailingAnchor.constraint(equalTo: body.trailingAnchor)]
-        NSLayoutConstraint.activate(bodyInsets + [webView.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: Self.textEdge)])
+        NSLayoutConstraint.activate([webView.topAnchor.constraint(equalTo: body.topAnchor), webView.bottomAnchor.constraint(equalTo: body.bottomAnchor),
+            webView.trailingAnchor.constraint(equalTo: body.trailingAnchor), webView.leadingAnchor.constraint(equalTo: body.leadingAnchor, constant: Self.textEdge)])
         let stack = NSStackView(views: [header, attachments, body]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 0
         view.addSubview(toolbar); toolbar.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(card); card.translatesAutoresizingMaskIntoConstraints = false
@@ -156,10 +157,10 @@ final class MailReaderViewController: NSViewController, WKNavigationDelegate, WK
         scheme.files = Dictionary(detail.inlineFiles.map { (MailBodyPreparation.normalizedCID($0.key), $0.value) }, uniquingKeysWith: { first, _ in first })
         let textColor = view.themeStateProvider.currentTheme.color(for: .textPrimary, appearance: view.currentAppearance).mailCSS
         let background = ThemedColor.mistCardFill.resolve(theme: view.themeStateProvider.currentTheme, appearance: view.currentAppearance).mailCSS
-        // In dark mode HTML keeps its white background, shown as a page with room above and below.
-        let framed = detail.html != nil && view.currentAppearance == .dark
-        let prepared = MailBodyPreparation.prepare(html: detail.html, text: detail.plainText, messageID: detail.summary.id, textColor: textColor, background: background, framed: framed, gutter: gutter)
-        bodyInsets[0].constant = framed ? 12 : 0; bodyInsets[1].constant = framed ? -12 : 0; bodyInsets[2].constant = framed ? -Self.textEdge : 0
+        let dark = adaptsToDarkMode && view.currentAppearance == .dark
+        let prepared = MailBodyPreparation.prepare(html: detail.html, text: detail.plainText, messageID: detail.summary.id, textColor: textColor, background: background, dark: dark, gutter: gutter)
+        // A message's `prefers-color-scheme` queries follow the theme, not the system.
+        webView.appearance = NSAppearance(named: view.currentAppearance == .dark ? .darkAqua : .aqua)
         webView.stopLoading(); initialLoad = true; webView.loadHTMLString(prepared.html, baseURL: nil); webView.isHidden = false
         placeholder.show(message: ""); placeholder.isHidden = true; card.isHidden = false; toolbar.isHidden = false
     }

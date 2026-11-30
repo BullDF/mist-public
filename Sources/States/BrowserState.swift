@@ -1225,6 +1225,53 @@ class BrowserState {
         tab.webContentWrapper?.navigate(toURL: startPage)
     }
 
+    enum StartPageChange: Equatable {
+        enum SkipReason: String {
+            case unknownTab = "unknown_tab"
+            case atStartPage = "at_start_page"
+            case noStartPage = "no_start_page"
+            case notAPage = "not_a_page"
+        }
+
+        case changed(tabId: Int, url: String)
+        case skipped(tabId: Int, reason: SkipReason)
+    }
+
+    func returnGroupedTabsToStartPage(tabIds: [Int]) -> [StartPageChange] {
+        changeGroupedTabsStartPages(tabIds: tabIds) { tab, startPage in
+            navigateGroupedTabToStartPage(tab)
+            return .changed(tabId: tab.guid, url: startPage)
+        }
+    }
+
+    func setGroupedTabsStartPage(tabIds: [Int]) -> [StartPageChange] {
+        changeGroupedTabsStartPages(tabIds: tabIds) { tab, _ in
+            guard tab.canSetGroupStartPage, let currentPage = tab.url else {
+                return .skipped(tabId: tab.guid, reason: .notAPage)
+            }
+            tab.setCurrentPageAsGroupStartPage()
+            return .changed(tabId: tab.guid, url: currentPage)
+        }
+    }
+
+    private func changeGroupedTabsStartPages(
+        tabIds: [Int], change: (Tab, String) -> StartPageChange
+    ) -> [StartPageChange] {
+        let inventory = agentTabInventory()
+        return tabIds.map { id in
+            guard let tab = inventory.first(where: { $0.tab.guid == id })?.tab else {
+                return .skipped(tabId: id, reason: .unknownTab)
+            }
+            guard tab.canHaveGroupStartPage, let startPage = tab.groupStartPage else {
+                return .skipped(tabId: id, reason: .noStartPage)
+            }
+            guard tab.canReturnToGroupStartPage else {
+                return .skipped(tabId: id, reason: .atStartPage)
+            }
+            return change(tab, startPage)
+        }
+    }
+
     /// The focused tab when a Tab menu start page command can act on it. Sidebar layouts only, like the tab
     /// context menu: the horizontal strip shows no start page.
     func startPageCommandTab(_ command: CommandWrapper) -> Tab? {

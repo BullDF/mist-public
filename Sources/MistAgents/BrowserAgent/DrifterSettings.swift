@@ -14,7 +14,7 @@ enum DrifterConfirmation: String, Codable, CaseIterable {
         }
     }
     func automaticallyAllows(tool: String, requiresInteraction: Bool) -> Bool {
-        if ["finish_task", "stop_task", "group_tabs", "hand_off", "notify", "stop_recording", "mount_to_tab", "unmount_from_tab"]
+        if ["finish_task", "stop_task", "group_tabs", "return_to_start_page", "set_start_page", "hand_off", "notify", "stop_recording", "mount_to_tab", "unmount_from_tab"]
             .contains(where: { tool == "mcp__mistbrowser__" + $0 }) { return true }
         if tool == "mcp__mistbrowser__send_mail" || DrifterSlackTools.alwaysConfirm.contains(where: { tool == "mcp__mistbrowser__" + $0 }) { return false }
         // The claude.ai Artifact tools' publish consent is a yes or no, not an answer, so it follows the chat's mode.

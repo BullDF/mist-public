@@ -107,6 +107,13 @@ final class ClaudeCodeToolSummaryTests: XCTestCase {
             XCTAssertEqual(ClaudeCodeToolSummary.browserTool("mcp__mistbrowser__group_tabs", input: input), done)
             XCTAssertEqual(ClaudeCodeToolSummary.browserTool("mcp__mistbrowser__group_tabs", input: input, failed: true), failed)
         }
+        let startPageInput = ClaudeCodeJSON.object(["tabIds": .array([.number(3)])])
+        XCTAssertEqual(ClaudeCodeToolSummary.browserTool("mcp__mistbrowser__return_to_start_page", input: startPageInput, running: true), "Returning tabs to start pages")
+        XCTAssertEqual(ClaudeCodeToolSummary.browserTool("mcp__mistbrowser__return_to_start_page", input: startPageInput), "Returned tabs to start pages")
+        XCTAssertEqual(ClaudeCodeToolSummary.browserTool("mcp__mistbrowser__return_to_start_page", input: startPageInput, failed: true), "Couldn't return tabs to start pages")
+        XCTAssertEqual(ClaudeCodeToolSummary.browserTool("mcp__mistbrowser__set_start_page", input: startPageInput, running: true), "Setting start pages")
+        XCTAssertEqual(ClaudeCodeToolSummary.browserTool("mcp__mistbrowser__set_start_page", input: startPageInput), "Set start pages")
+        XCTAssertEqual(ClaudeCodeToolSummary.browserTool("mcp__mistbrowser__set_start_page", input: startPageInput, failed: true), "Couldn't set start pages")
         for (name, running, done) in [("go_back", "Going back", "Went back"), ("go_forward", "Going forward", "Went forward"), ("drag", "Dragging element", "Dragged element"),
             ("evaluate", "Running JavaScript", "Ran JavaScript"), ("read_console", "Reading console", "Read console"), ("read_network", "Reading network requests", "Read network requests"),
             ("list_downloads", "Listing downloads", "Listed downloads"), ("search_history", "Searching history", "Searched history"), ("hand_off", "Asking you to take over", "Asked you to take over")] {

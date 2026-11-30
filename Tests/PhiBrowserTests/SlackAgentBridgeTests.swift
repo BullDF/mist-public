@@ -524,11 +524,19 @@ final class SlackAgentBridgeTests: XCTestCase {
             XCTAssertEqual(text, "*" + title + "*\n*Hi @Manju Rao* @here @channel in #general &amp; &lt;tag&gt;\n<https://example.com|Read>" + (tool == "slack_schedule_message" ? "\nScheduled for later" : ""))
             XCTAssertEqual(request.input["message"].string, message)
         }
+        // A message past one section's 3000 characters shows whole across several, split between paragraphs.
+        let paragraphs = (1...60).map { "Paragraph \($0) <&> " + String(repeating: "x", count: 100) }
         let long = AgentChatItem.PermissionRequest(requestId: "p", toolName: "mcp__mistbrowser__slack_send_message", summary: "", input: .object([
-            "message": .string(String(repeating: "<&", count: 1000))]))
-        let text = try XCTUnwrap((SlackAgentCards.blocks(long, chat: UUID())[0]["text"] as? [String: String])?["text"])
-        XCTAssertEqual(text.count, 3000)
-        XCTAssertTrue(text.hasSuffix("…"))
+            "message": .string(paragraphs.joined(separator: "\n\n"))]))
+        let blocks = SlackAgentCards.blocks(long, chat: UUID())
+        let sections = blocks.filter { $0["type"] as? String == "section" }.compactMap { ($0["text"] as? [String: String])?["text"] }
+        XCTAssertGreaterThan(sections.count, 1)
+        XCTAssertEqual(blocks.count, sections.count + 1)
+        XCTAssertTrue(sections.allSatisfy { $0.count <= 3000 && !$0.hasSuffix("…") })
+        XCTAssertTrue(sections[0].hasPrefix("*Drifter wants to send a Slack message to *\nParagraph 1 &lt;&amp;&gt; "))
+        XCTAssertTrue(sections.dropFirst().allSatisfy { $0.hasPrefix("Paragraph ") })
+        let joined = sections.joined(separator: "\n")
+        XCTAssertTrue((1...60).allSatisfy { joined.contains("Paragraph \($0) &lt;&amp;&gt; " + String(repeating: "x", count: 100)) })
     }
 
     @MainActor func testQuestionButtonsAndSubmit() async throws {

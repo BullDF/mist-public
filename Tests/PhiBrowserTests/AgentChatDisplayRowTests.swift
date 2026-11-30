@@ -397,7 +397,7 @@ final class AgentChatDisplayRowTests: XCTestCase {
     }
 
     func testEveryKnownToolHasItsOwnCategoryAndOthersAreNamedAfterThemselves() {
-        let browser = ["list_tabs", "group_tabs", "use_tab", "open_tab", "navigate", "reload", "go_back", "go_forward", "snapshot", "read_page", "evaluate", "read_console", "read_network", "click", "drag", "fill", "type_text",
+        let browser = ["list_tabs", "group_tabs", "return_to_start_page", "set_start_page", "use_tab", "open_tab", "navigate", "reload", "go_back", "go_forward", "snapshot", "read_page", "evaluate", "read_console", "read_network", "click", "drag", "fill", "type_text",
             "upload_files", "press_key", "select_option", "select_text", "hover", "scroll", "scroll_until", "wait_for", "handle_dialog", "close_tab", "screenshot", "save_screenshot", "start_recording", "stop_recording", "save_page", "export_bookmarks", "mount_to_tab", "unmount_from_tab", "list_downloads", "search_history", "list_agents", "message_agent", "hand_off"]
         let builtIn = ["Read", "Grep", "Glob", "Bash", "WebFetch", "WebSearch", "Sleep", "ImageGeneration", "Monitor", "TaskStop", "ToolSearch",
             "Skill", "LSP", "CronCreate", "CronDelete", "CronList", "ScheduleWakeup", "EnterPlanMode",
@@ -430,6 +430,8 @@ final class AgentChatDisplayRowTests: XCTestCase {
             ("screenshot", .browserScreenshot), ("click", .browserClick), ("fill", .browserType), ("type_text", .browserType),
             ("press_key", .browserKey), ("select_option", .browserOption), ("select_text", .browserSelectText), ("navigate", .browserOpen), ("open_tab", .browserOpen), ("reload", .browserReload),
             ("go_back", .browserOpen), ("go_forward", .browserOpen), ("drag", .browserDrag), ("group_tabs", .browserGroup),
+            ("return_to_start_page", .browserStartPage),
+            ("set_start_page", .browserSetStartPage),
             ("evaluate", .browserScript), ("read_console", .browserLogs), ("read_network", .browserLogs),
             ("save_page", .pagesSaved), ("list_downloads", .browserDownloads), ("search_history", .browserHistory), ("hand_off", .message),
             ("hover", .browserHover), ("scroll_until", .browserScroll),
@@ -454,6 +456,12 @@ final class AgentChatDisplayRowTests: XCTestCase {
         XCTAssertEqual(AgentChatStrings.toolGroup(.browserDrag, count: 2), "dragged 2 elements")
         XCTAssertEqual(AgentChatStrings.toolGroup(.browserGroup, count: 1, running: true), "organizing tabs 1 time")
         XCTAssertEqual(AgentChatStrings.toolGroup(.browserGroup, count: 2), "organized tabs 2 times")
+        XCTAssertEqual(AgentChatToolGroupKind.browserStartPage.symbol, "arrow.uturn.backward")
+        XCTAssertEqual(AgentChatStrings.toolGroup(.browserStartPage, count: 1, running: true), "returning tabs to start pages 1 time")
+        XCTAssertEqual(AgentChatStrings.toolGroup(.browserStartPage, count: 2), "returned tabs to start pages 2 times")
+        XCTAssertEqual(AgentChatToolGroupKind.browserSetStartPage.symbol, "flag")
+        XCTAssertEqual(AgentChatStrings.toolGroup(.browserSetStartPage, count: 1, running: true), "setting start pages 1 time")
+        XCTAssertEqual(AgentChatStrings.toolGroup(.browserSetStartPage, count: 2), "set start pages 2 times")
         XCTAssertEqual(AgentChatStrings.toolGroup(.browserScript, count: 1), "ran JavaScript 1 time")
         XCTAssertEqual(AgentChatStrings.toolGroup(.browserLogs, count: 2, running: true), "reading page logs 2 times")
         XCTAssertEqual(AgentChatStrings.toolGroup(.pagesSaved, count: 2), "saved 2 pages")

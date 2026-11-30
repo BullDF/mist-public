@@ -20,6 +20,21 @@ final class MailCIDSchemeHandler: NSObject, WKURLSchemeHandler {
     func webView(_ webView: WKWebView, stop urlSchemeTask: any WKURLSchemeTask) {}
 }
 
+extension WKWebView {
+    /// Whether this WebKit has the private color filter `-apple-color-filter` needs (Apple Mail darkens mail
+    /// with it) and lets a web view stop drawing its own white background. Without them mail stays on white.
+    static var mailDarkModeFilterAvailable: Bool {
+        WKPreferences.instancesRespond(to: NSSelectorFromString("_setColorFilterEnabled:")) && instancesRespond(to: NSSelectorFromString("_setDrawsBackground:"))
+    }
+    /// Turns both on, returning `mailDarkModeFilterAvailable`. Call it after init: a preference set on the
+    /// configuration before init is dropped.
+    func enableMailDarkModeFilter() -> Bool {
+        guard Self.mailDarkModeFilterAvailable else { return false }
+        configuration.preferences.setValue(true, forKey: "colorFilterEnabled"); setValue(false, forKey: "drawsBackground")
+        return true
+    }
+}
+
 final class MailBodyWebView: WKWebView {
     /// WebKit constructs the menu in an internal child view; willOpenMenu reaches this view too.
     override func willOpenMenu(_ menu: NSMenu, with event: NSEvent) {

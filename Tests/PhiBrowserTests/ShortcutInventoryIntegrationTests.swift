@@ -339,7 +339,7 @@ final class ShortcutInventoryIntegrationTests: XCTestCase {
     }
 
     func testProductPolicyOverridesSavedKeysAndStaleRuntimeBindings() throws {
-        let releasedKey = ShortcutsKey(characters: "k", modifiers: [.command, .shift])
+        let releasedKey = ShortcutsKey(characters: "u", modifiers: [.command, .shift])
         let commands = Array(Shortcuts.disabledShortcutCommands)
         install(Dictionary(uniqueKeysWithValues: commands.map { ($0, .custom(releasedKey)) }))
         let saved = Shortcuts.configuration.overrides
@@ -352,7 +352,7 @@ final class ShortcutInventoryIntegrationTests: XCTestCase {
         for command in commands {
             XCTAssertNil(Shortcuts.key(for: command))
             XCTAssertEqual(Shortcuts.chromiumOverrideState(for: command.rawValue), .disabled)
-            let menuItem = NSMenuItem(title: "Unsupported command", action: nil, keyEquivalent: "k")
+            let menuItem = NSMenuItem(title: "Unsupported command", action: nil, keyEquivalent: "u")
             menuItem.tag = command.rawValue
             menuItem.keyEquivalentModifierMask = [.command, .shift]
             Shortcuts.updateShortcut(for: menuItem)
@@ -532,7 +532,7 @@ final class ShortcutInventoryIntegrationTests: XCTestCase {
     }
 
     func testUnavailableServicesDoNotConflictButOtherServiceStatesStillDo() throws {
-        install([.IDC_TAB_SEARCH: .custom(.init(characters: "k", modifiers: [.command, .shift]))])
+        install([.IDC_TAB_SEARCH: .custom(.init(characters: "u", modifiers: [.command, .shift]))])
         let menu = NSMenu()
         let services = NSMenu(title: "Services")
         services.autoenablesItems = false
@@ -546,7 +546,7 @@ final class ShortcutInventoryIntegrationTests: XCTestCase {
         group.submenu = nested
         services.addItem(group)
         let service = NSMenuItem(title: "Open man Page in Terminal",
-                                 action: NSSelectorFromString("_processRequest:"), keyEquivalent: "K")
+                                 action: NSSelectorFromString("_processRequest:"), keyEquivalent: "U")
         service.keyEquivalentModifierMask = .command
         service.allowsKeyEquivalentWhenHidden = true
         nested.addItem(service)
@@ -565,7 +565,7 @@ final class ShortcutInventoryIntegrationTests: XCTestCase {
                     XCTAssertFalse(try item(.IDC_TAB_SEARCH, in: model).hasConflict)
                 } else {
                     XCTAssertEqual(conflicts.map(\.name), [service.title])
-                    XCTAssertEqual(conflicts.first?.keys, ["⇧⌘K"])
+                    XCTAssertEqual(conflicts.first?.keys, ["⇧⌘U"])
                 }
             }
         }

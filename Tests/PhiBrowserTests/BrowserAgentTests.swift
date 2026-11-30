@@ -435,6 +435,8 @@ final class BrowserAgentTests: XCTestCase {
             for interaction in [false, true] {
                 XCTAssertTrue(mode.automaticallyAllows(tool: "mcp__mistbrowser__finish_task", requiresInteraction: interaction))
                 XCTAssertTrue(mode.automaticallyAllows(tool: "mcp__mistbrowser__group_tabs", requiresInteraction: interaction))
+                XCTAssertTrue(mode.automaticallyAllows(tool: "mcp__mistbrowser__return_to_start_page", requiresInteraction: interaction))
+                XCTAssertTrue(mode.automaticallyAllows(tool: "mcp__mistbrowser__set_start_page", requiresInteraction: interaction))
                 XCTAssertTrue(mode.automaticallyAllows(tool: "mcp__mistbrowser__hand_off", requiresInteraction: interaction))
                 XCTAssertTrue(mode.automaticallyAllows(tool: "mcp__mistbrowser__stop_recording", requiresInteraction: interaction))
                 XCTAssertTrue(mode.automaticallyAllows(tool: "mcp__mistbrowser__mount_to_tab", requiresInteraction: interaction))
@@ -1040,7 +1042,9 @@ final class BrowserAgentTests: XCTestCase {
             "scroll": "Couldn't scroll page", "wait_for": "Couldn't wait for page", "handle_dialog": "Couldn't handle dialog",
             "close_tab": "Couldn't close tab", "screenshot": "Couldn't capture screenshot",
             "go_back": "Couldn't go back", "go_forward": "Couldn't go forward", "drag": "Couldn't drag element",
-            "group_tabs": "Couldn't update tab group", "evaluate": "Couldn't run JavaScript",
+            "group_tabs": "Couldn't update tab group", "return_to_start_page": "Couldn't return tabs to start pages",
+            "set_start_page": "Couldn't set start pages",
+            "evaluate": "Couldn't run JavaScript",
             "read_console": "Couldn't read console", "read_network": "Couldn't read network requests",
             "list_downloads": "Couldn't list downloads", "search_history": "Couldn't search history", "hand_off": "Couldn't ask you to take over"]
         for (name, text) in expected {
@@ -1287,7 +1291,7 @@ final class BrowserAgentTests: XCTestCase {
         for value in [ClaudeCodeJSON.number(1_800_000_000), .string("1800000000")] {
             XCTAssertEqual(card("slack_schedule_message", extra: ["post_at": value])?.detail, "Scheduled for " + expectedDate)
         }
-        XCTAssertEqual(card("slack_send_message", extra: ["message": .string(String(repeating: "é", count: 2100))])?.message?.count, 2000)
+        XCTAssertEqual(card("slack_send_message", extra: ["message": .string(String(repeating: "é", count: 5000))])?.message?.count, 5000)
         XCTAssertEqual(card("slack_send_message", extra: ["message": .string("**Hi <@U123>** in <#C1> <!here>")])?.message, "**Hi @Manju Rao** in #general @here")
         XCTAssertNil(card("slack_add_reaction")?.message)
         XCTAssertNil(card("slack_complete_file_upload")?.message)

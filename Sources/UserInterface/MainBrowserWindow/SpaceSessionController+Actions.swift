@@ -405,8 +405,14 @@ extension BrowserState {
             ))
         }
 
-        // 3) normal open tabs
-        for tab in normalTabs {
+        // 3) normal open tabs, with a sidebar's Drifter section above the rest as it's listed
+        var listedTabs = normalTabs
+        if !layoutMode.isTraditional {
+            let section = MistSidebarAgentSections.membersIncludingFolders(in: self)
+            let sectionIds = Set(section.map(\.guid))
+            listedTabs = section + normalTabs.filter { !sectionIds.contains($0.guid) }
+        }
+        for tab in listedTabs {
             candidates.append(.init(
                 focus: { tab.webContentWrapper?.setAsActiveTab() },
                 matchesCurrent: { current in

@@ -53,7 +53,8 @@ enum SlackAgentCards {
             let browser = AgentChatStrings.browserPermission(request)
             let detail = browser?.detail ?? (browser == nil ? "`\(request.toolName)(\(request.summary))`" : nil)
             let lines = ["*\(escape(title(request)))*", browser?.message.map { SlackMrkdwn.convert($0) }, detail.map { escape($0) }]
-            blocks.append(section(lines.compactMap { $0 }.joined(separator: "\n")))
+            // A section holds 3000 characters and a message 50 blocks, so a long message takes several sections.
+            blocks += SlackMrkdwn.split(lines.compactMap { $0 }.joined(separator: "\n"), limit: 3000).prefix(45).map(section)
             blocks.append(["type": "actions", "block_id": "drifter.permission", "elements": [
                 button(AgentChatStrings.allow, id: "drifter.allow", style: "primary"),
                 button(AgentChatStrings.deny, id: "drifter.deny", style: "danger")]])
