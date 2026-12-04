@@ -12,6 +12,7 @@ actor FakeMailServer: MailTransport {
     var actionFailure: MailError?
     var connectCount = 0
     var fetched: [String: [UInt32]] = [:]
+    var headerSearches: [String] = []
     var sent: [Data] = []
     var envelopes: [[MailAddress]] = []
     var appended: [(String, Data)] = []
@@ -49,6 +50,7 @@ actor FakeMailServer: MailTransport {
     }
     func search(_ query: MailUIDQuery, in mailbox: String) throws -> [UInt32] {
         try check()
+        if case .header(_, let value) = query { headerSearches.append(value) }
         return (boxes[mailbox] ?? []).filter {
             switch query {
             case .all: return true

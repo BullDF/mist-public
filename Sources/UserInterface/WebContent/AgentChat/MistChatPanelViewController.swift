@@ -63,6 +63,10 @@ final class MistChatPanelViewController: NSViewController {
         ])
         launchComposer.onLaunch = { [weak self] in self?.launch(text: $0, attachments: $1, mentions: $2) ?? false }
         launchComposer.onClearWithoutChat = { [weak self] in self?.resetLaunchComposer() }
+        launchComposer.onOpenLaunchAttachment = { [weak self] in
+            guard let self, let tab = self.associatedTab else { return }
+            self.store.openDraftAttachment($0, sourceTabId: tab.guid)
+        }
         observeFocus(in: launchComposer)
         launchComposer.editor.mentionTabs = { [weak self] in
             self?.browserState?.tabs.filter { MistApps.address($0.url) == nil } ?? []
@@ -485,7 +489,9 @@ private struct MistChatPanelMarkerButton: View {
         _state = StateObject(wrappedValue: AgentChatMarkerListState(conversation))
     }
     var body: some View {
-        AgentChatMarkerListButton(markers: state.markers, conversation: conversation, jump: jump).equatable()
+        if !state.markers.isEmpty {
+            AgentChatMarkerListButton(markers: state.markers, conversation: conversation, jump: jump).equatable()
+        }
     }
 }
 

@@ -4,6 +4,7 @@ import MistMailCore
 /// No keychain or network access. Each fixture owns its actions and event subscribers.
 @MainActor
 final class FixtureMailPageDataSource: MailPageDataSource {
+    static let sampleThread = "gm:42"
     private(set) var state: MailPageSnapshot
     private var details: [UUID: MailMessageDetail] = [:]
     private var observers: [UUID: AsyncStream<MailEvent>.Continuation] = [:]
@@ -51,7 +52,52 @@ final class FixtureMailPageDataSource: MailPageDataSource {
             let summary = MailMessageSummary(id: id, accountID: box.accountID, mailboxID: box.id, sender: headers.from, recipients: headers.to, subject: headers.subject, snippet: "Here are my notes.", date: headers.date, flags: [MailFlags.seen], hasAttachments: false, uid: 1)
             details[id] = .init(summary: summary, headers: headers, plainText: "Here are my notes.")
         }
+        addSampleConversation(in: boxes[0], sent: boxes[2], all: boxes[3], drafts: boxes[4], sender: gmail.config.email)
         updateCounts()
+    }
+
+    private func addSampleConversation(in inbox: Mailbox, sent: Mailbox, all: Mailbox, drafts: Mailbox, sender: String) {
+        let ada = MailAddress("ada@example.com", name: "Ada")
+        let me = MailAddress(sender)
+        let sentID = details.values.first { $0.summary.mailboxID == sent.id }?.summary.id
+        let time = Date()
+        func add(_ box: Mailbox, id: UUID, uid: UInt32, from: MailAddress, minutesAgo: Double, flags: Set<String>,
+                 plain: String? = nil, html: String? = nil) {
+            let headers = MailRemoteMessage(uid: uid, from: [from], to: [from == me ? ada : me],
+                subject: box.role == .all ? "Meeting notes" : "Re: Meeting notes",
+                date: time.addingTimeInterval(-60 * minutesAgo), flags: flags, gmailThreadID: "42")
+            let summary = MailMessageSummary(id: id, accountID: box.accountID, mailboxID: box.id, sender: headers.from,
+                recipients: headers.to, subject: headers.subject, snippet: "Here are the meeting notes.", date: headers.date,
+                flags: flags, hasAttachments: false, uid: uid, threadKey: Self.sampleThread)
+            details[id] = .init(summary: summary, headers: headers, plainText: plain, html: html)
+        }
+        for uid: UInt32 in [2, 3] {
+            guard let id = details.values.first(where: { $0.summary.mailboxID == inbox.id && $0.summary.uid == uid })?.summary.id else { continue }
+            if uid == 2 {
+                add(inbox, id: id, uid: uid, from: ada, minutesAgo: 60, flags: [],
+                    html: """
+                    <p>Thanks for reviewing the meeting notes.</p>
+                    <p>On Tuesday, Example Sender wrote:</p><blockquote type="cite"><p>The updated agenda is ready.</p><p>Let me know if you have any additions.</p></blockquote>
+                    """)
+            } else {
+                add(inbox, id: id, uid: uid, from: ada, minutesAgo: 120, flags: [MailFlags.flagged],
+                    html: """
+                    <p>Here is the agenda for our next meeting.</p>
+                    <div style="border-top:1px solid #aaa"><b>From:</b> Example Sender<br><b>Sent:</b> Monday<br><b>To:</b> Ada<br><b>Subject:</b> Meeting notes</div>
+                    <p>Can we add another item to the agenda?</p>
+                    """)
+            }
+        }
+        if let sentID {
+            add(sent, id: sentID, uid: 1, from: me, minutesAgo: 90, flags: [MailFlags.seen],
+                plain: "The updated agenda is ready. Let me know if you have any additions.")
+        }
+        add(all, id: UUID(), uid: 1, from: ada, minutesAgo: 180, flags: [],
+            plain: "Here are the meeting notes.\n\nOn Monday, Example Sender wrote:\n> Please share the notes when they are ready.\n> Thanks for taking them.")
+        if let draft = details.values.first(where: { $0.summary.mailboxID == drafts.id }) {
+            details[draft.summary.id]?.summary.threadKey = Self.sampleThread
+        }
+        add(drafts, id: UUID(), uid: 2, from: me, minutesAgo: 75, flags: [MailFlags.seen, MailFlags.draft], plain: "Draft reply")
     }
     deinit {
         observers.values.forEach { $0.finish() }
@@ -82,6 +128,37 @@ final class FixtureMailPageDataSource: MailPageDataSource {
         guard var detail = details[id] else { throw MailError.notFound }
         if let attachment = detail.attachments.first { detail.inlineFiles["diagram"] = try await attachmentFile(attachment.id) }
         return detail
+    }
+    func conversation(containing id: UUID, scope: [UUID]) async throws -> [MailMessageSummary] {
+        members(MailConversationKey(try await summary(id)), scope: Set(scope))
+    }
+    func conversationSizes(_ keys: [MailConversationKey], scope: [UUID]) async throws -> [MailConversationKey: Int] {
+        let scope = Set(scope)
+        return Set(keys).reduce(into: [:]) { $0[$1] = members($1, scope: scope).count }
+    }
+    func conversationMessages(_ key: MailConversationKey, in scope: [UUID]) async throws -> [MailMessageSummary] {
+        details.values.map(\.summary).filter { MailConversationKey($0) == key && scope.contains($0.mailboxID) }
+            .sorted(by: MailConversation.newestFirst)
+    }
+    func loadConversation(containing id: UUID) async throws -> Bool { false }
+    private func members(_ key: MailConversationKey, scope: Set<UUID>) -> [MailMessageSummary] {
+        let roles = state.mailboxes.reduce(into: [UUID: MailboxRole]()) { $0[$1.id] = $1.role }
+        let candidates = details.values.filter {
+            let message = $0.summary, role = roles[message.mailboxID]
+            return MailConversationKey(message) == key && role != .drafts && !message.flags.contains(MailFlags.draft)
+                && (scope.contains(message.mailboxID) || (role != .trash && role != .junk))
+        }.sorted {
+            func priority(_ message: MailMessageSummary) -> Int {
+                scope.contains(message.mailboxID) ? 2 : (roles[message.mailboxID] == .inbox ? 1 : 0)
+            }
+            return priority($0.summary) > priority($1.summary)
+        }
+        var seen: Set<String> = []
+        return candidates.filter {
+            seen.insert($0.headers.gmailMessageID.map { "gm:" + $0 }
+                ?? $0.headers.messageID.map { "id:" + $0.trimmingCharacters(in: .whitespacesAndNewlines.union(CharacterSet(charactersIn: "<>"))).lowercased() }
+                ?? $0.summary.id.uuidString).inserted
+        }.map(\.summary).sorted(by: MailConversation.newestFirst)
     }
     func attachmentFile(_ id: UUID) async throws -> URL {
         guard details.values.contains(where: { $0.attachments.contains { $0.id == id } }) else { throw MailError.notFound }
@@ -199,7 +276,7 @@ final class FixtureMailPageDataSource: MailPageDataSource {
     }
     private func move(_ value: inout MailMessageDetail, to mailboxID: UUID) {
         let summary = value.summary
-        value.summary = .init(id: summary.id, accountID: summary.accountID, mailboxID: mailboxID, sender: summary.sender, recipients: summary.recipients ?? [], subject: summary.subject, snippet: summary.snippet, date: summary.date, flags: summary.flags, hasAttachments: summary.hasAttachments, uid: summary.uid)
+        value.summary = .init(id: summary.id, accountID: summary.accountID, mailboxID: mailboxID, sender: summary.sender, recipients: summary.recipients ?? [], subject: summary.subject, snippet: summary.snippet, date: summary.date, flags: summary.flags, hasAttachments: summary.hasAttachments, uid: summary.uid, gmailMessageID: summary.gmailMessageID, threadKey: summary.threadKey)
     }
     private func publishChanges(_ mailboxes: Set<UUID>) {
         updateCounts(); emit(.messagesChanged(mailboxes)); emit(.unreadCountsChanged(state.unread))

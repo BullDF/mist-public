@@ -19,6 +19,10 @@ final class DrifterHomeViewController: NSViewController, MistAppPage {
         composer.onClearWithoutChat = {}
         composer.onLaunch = { [weak self] in self?.launch(text: $0, attachments: $1, mentions: $2) ?? false }
         composer.onLaunchDraftChange = { DrifterHomeModel.draft = $0 }
+        composer.onOpenLaunchAttachment = { [weak self] in
+            guard let self else { return }
+            self.model.store.openDraftAttachment($0, sourceTabId: self.model.tabId)
+        }
         composer.applyLaunchDraft(DrifterHomeModel.draft)
         composer.browserLaunchRow?.refreshModels()
         let hosting = MistKitHostingView(rootView: DrifterHomeView(model: model, composer: composer))

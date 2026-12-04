@@ -255,9 +255,26 @@ final class AgentChatStore: ObservableObject {
 
     func openAttachment(_ attachment: AgentAttachment, chatId: UUID, sourceTabId: Int? = nil) {
         guard let tabId = sourceTabId ?? entries[chatId]?.tabId,
-              let state = SpaceSessionControllersManager.shared.getAllWindows().map(\.browserState)
-                .first(where: { $0.tabs.contains { $0.guid == tabId } }),
               let url = attachmentURL(attachment, chatId: chatId) else { return }
+        openAttachmentURL(url, sourceTabId: tabId)
+    }
+
+    /// A launch composer's attachment, before any chat exists: an image is written to a temporary folder.
+    func openDraftAttachment(_ attachment: AgentAttachment, sourceTabId: Int) {
+        let url: URL?
+        switch attachment {
+        case let .image(image):
+            url = try? image.write(to: FileManager.default.temporaryDirectory
+                .appendingPathComponent("MistDrifterDraftImages", isDirectory: true))
+        case let .file(file): url = file.url
+        }
+        guard let url else { return }
+        openAttachmentURL(url, sourceTabId: sourceTabId)
+    }
+
+    private func openAttachmentURL(_ url: URL, sourceTabId tabId: Int) {
+        guard let state = SpaceSessionControllersManager.shared.getAllWindows().map(\.browserState)
+            .first(where: { $0.tabs.contains { $0.guid == tabId } }) else { return }
         state.openLinkAsPeek(urlString: url.absoluteString, sourceTabId: tabId)
     }
 
@@ -1616,6 +1633,22 @@ final class AgentChatStore: ObservableObject {
         entry.conversation.title = title
         reloadTab(entry.tabId, title)
         return true
+    }
+
+    var retitleNamer: (String) async -> String? = { await CodexMarkerNamer.retitle(transcript: $0) }
+
+    func retitle(_ id: UUID) {
+        guard let conversation = entries[id]?.conversation, !conversation.items.isEmpty, !conversation.retitling else { return }
+        let manualTitle = conversation.manualTitle
+        let transcript = AgentChatTranscriptText.render(conversation.items, includeCommandOutput: false)
+        conversation.setRetitling(true)
+        Task { [weak self, retitleNamer] in
+            let title = await retitleNamer(transcript)
+            conversation.setRetitling(false)
+            guard let self, let title, let entry = entries[id], entry.conversation === conversation,
+                  conversation.manualTitle == manualTitle else { return }
+            rename(id, to: title, tabId: entry.tabId)
+        }
     }
 
     func rename(_ id: UUID, to rawName: String, tabId: Int) {

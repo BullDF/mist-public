@@ -139,7 +139,7 @@ final class AgentChatDisplayRowTests: XCTestCase {
         let cwd = URL(fileURLWithPath: "/agent", isDirectory: true)
         let memory = AgentMemoryFiles(folders: [cwd.appendingPathComponent("memory", isDirectory: true)],
                                       skillFolders: [cwd.appendingPathComponent("skills", isDirectory: true)])
-        let read = memoryTool("Read", path: "memory/ema/reference_feature_flags.md")
+        let read = memoryTool("Read", path: "memory/work/reference_feature_flags.md")
         XCTAssertTrue(memory.readsMemory(read, cwd: cwd))
         XCTAssertFalse(memory.contains(read, cwd: cwd))
         XCTAssertEqual(AgentChatToolGroupKind.summary([read], memory: memory, cwd: cwd).text, "Recalled 1 memory")
@@ -170,7 +170,7 @@ final class AgentChatDisplayRowTests: XCTestCase {
             return tool
         }
         XCTAssertTrue(memory.readsMemory(command([("read", "/agent/memory/a.md"), ("read", "/agent/memory/b/c.md")]), cwd: cwd))
-        XCTAssertTrue(memory.readsMemory(command([("read", "a.md")], cwd: "/agent/memory/ema"), cwd: cwd))
+        XCTAssertTrue(memory.readsMemory(command([("read", "a.md")], cwd: "/agent/memory/work"), cwd: cwd))
         XCTAssertFalse(memory.readsMemory(command([("read", "memory/a.md")]), cwd: cwd))
         XCTAssertFalse(memory.readsMemory(command([("read", "/agent/memory/a.md"), ("read", "/agent/notes.md")]), cwd: cwd))
         XCTAssertFalse(memory.readsMemory(command([("read", "/agent/memory/a.md"), ("search", "/agent/memory")]), cwd: cwd))

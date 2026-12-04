@@ -15,6 +15,23 @@ enum AgentChatMentionStyle {
     }
 }
 
+/// Where a long word (a path, flag, URL or long command) breaks when it fills the rest of a line, in tile cards and
+/// chat text alike.
+enum LongWordBreaks {
+    /// Words longer than this many characters may break inside; shorter ones move to the next line whole.
+    static let length = 16
+
+    /// Path, option and query separators a long word prefers to break after.
+    private static let separators: Set<Character> = ["/", "\\", "-", "=", "&", ",", ":", ";", "|", "?"]
+
+    /// Whether a long word prefers to break after its character at `index`: a separator with a non-separator before it
+    /// somewhere and right after it, so `--flag`, `&&` and `://` stay whole.
+    static func breaksAfter(_ word: [Character], at index: Int) -> Bool {
+        guard index + 1 < word.count, separators.contains(word[index]), !separators.contains(word[index + 1]) else { return false }
+        return word[..<index].contains { !separators.contains($0) }
+    }
+}
+
 /// Shared appearance and line-breaking policy for commands in all chat text surfaces.
 enum AgentChatSlashStyle {
     static let token = NSAttributedString.Key("agentChatSlashToken")
@@ -22,6 +39,20 @@ enum AgentChatSlashStyle {
     static func attributes(pointSize: CGFloat) -> [NSAttributedString.Key: Any] {
         [.font: AgentChatTypography.codeFont(ofSize: pointSize * 0.85),
          .foregroundColor: NSColor.systemBlue, .baselineOffset: 0, token: true]
+    }
+
+    /// UTF-16 offsets inside a command where a line may end: after the separators a long word prefers. A command no
+    /// longer than a long word has none and moves to the next line whole, like any word.
+    static func breakOffsets(in command: String) -> [Int] {
+        let characters = Array(command)
+        guard characters.count > LongWordBreaks.length else { return [] }
+        var offsets: [Int] = []
+        var offset = 0
+        for (index, character) in characters.enumerated() {
+            offset += character.utf16.count
+            if LongWordBreaks.breaksAfter(characters, at: index) { offsets.append(offset) }
+        }
+        return offsets
     }
 
     static func plainText(_ text: String, commands: Set<String>, font: NSFont, color: NSColor) -> NSAttributedString {
@@ -55,21 +86,20 @@ final class AgentChatSlashLayoutDelegate: NSObject, NSLayoutManagerDelegate {
         return glyphRange.length
     }
 
+    /// A mention wraps like the text around it. A command breaks only where `AgentChatSlashStyle.breakOffsets` allows.
     func layoutManager(_ layoutManager: NSLayoutManager, shouldBreakLineByWordBeforeCharacterAt charIndex: Int) -> Bool {
         guard let storage = layoutManager.textStorage, charIndex > 0, charIndex < storage.length else { return true }
         var range = NSRange()
-        if storage.attribute(AgentChatMentionStyle.token, at: charIndex, effectiveRange: &range) != nil {
-            return charIndex == range.location
-        }
-        guard storage.attribute(AgentChatSlashStyle.token, at: charIndex, effectiveRange: &range) != nil else { return true }
-        return charIndex == range.location
+        guard storage.attribute(AgentChatSlashStyle.token, at: charIndex, effectiveRange: &range) != nil,
+              charIndex != range.location else { return true }
+        let command = (storage.string as NSString).substring(with: range)
+        return AgentChatSlashStyle.breakOffsets(in: command).contains(charIndex - range.location)
     }
 }
 
-/// TextKit considers a slash a break opportunity after, rather than before, the slash, and breaks
-/// before an emoji or CJK character in a mention without asking the layout delegate.
-/// Give the preceding line a boundary before a command or mention so vetoing internal breaks doesn't
-/// fall back to character wrapping when there is no earlier word-break opportunity.
+/// TextKit considers a slash a break opportunity after, rather than before, the slash. Give the preceding line a
+/// boundary before a command whose start, up to its first allowed break, doesn't fit, so vetoing the break after the
+/// slash doesn't fall back to character wrapping when there is no earlier word-break opportunity.
 final class AgentChatTextContainer: NSTextContainer {
     override func lineFragmentRect(forProposedRect proposedRect: NSRect, at characterIndex: Int,
                                    writingDirection baseWritingDirection: NSWritingDirection,
@@ -77,21 +107,18 @@ final class AgentChatTextContainer: NSTextContainer {
         var rect = super.lineFragmentRect(forProposedRect: proposedRect, at: characterIndex,
                                          writingDirection: baseWritingDirection, remaining: remainingRect)
         guard let storage = layoutManager?.textStorage, characterIndex < storage.length else { return rect }
-        let rest = Self.hardLineRemainder(of: storage.string as NSString, from: characterIndex)
+        let source = storage.string as NSString
+        let rest = Self.hardLineRemainder(of: source, from: characterIndex)
         let available = rect.width - lineFragmentPadding * 2
-        for key in [AgentChatSlashStyle.token, AgentChatMentionStyle.token] {
-            var moved = false
-            storage.enumerateAttribute(key, in: rest) { value, range, stop in
-                guard value != nil, range.location > characterIndex else { return }
-                let prefix = storage.attributedSubstring(from: NSRange(location: characterIndex, length: range.location - characterIndex)).size().width
-                let tokenWidth = storage.attributedSubstring(from: range).size().width
-                if prefix < available, prefix + tokenWidth > available, tokenWidth <= available {
-                    rect.size.width = ceil(prefix) + lineFragmentPadding * 2
-                    moved = true
-                    stop.pointee = true
-                }
+        storage.enumerateAttribute(AgentChatSlashStyle.token, in: rest) { value, range, stop in
+            guard value != nil, range.location > characterIndex else { return }
+            let prefix = storage.attributedSubstring(from: NSRange(location: characterIndex, length: range.location - characterIndex)).size().width
+            let head = AgentChatSlashStyle.breakOffsets(in: source.substring(with: range)).first ?? range.length
+            let headWidth = storage.attributedSubstring(from: NSRange(location: range.location, length: head)).size().width
+            if prefix < available, prefix + headWidth > available, headWidth <= available {
+                rect.size.width = ceil(prefix) + lineFragmentPadding * 2
+                stop.pointee = true
             }
-            if moved { break }
         }
         return rect
     }
@@ -423,6 +450,23 @@ struct MarkdownRenderer {
     /// How far an inline code pill reaches past its text on each side.
     static let inlineCodeInset: CGFloat = 2
     private static let listMarker = try! NSRegularExpression(pattern: #"^([-*+]|[0-9]+[.)])[ \t]+"#)
+    private static let userLinkDetector = try! NSDataDetector(types: NSTextCheckingResult.CheckingType.link.rawValue)
+
+    private static func userLinkRanges(in text: String) -> [(NSRange, URL)] {
+        let source = text as NSString
+        return userLinkDetector.matches(in: text, range: NSRange(location: 0, length: source.length)).compactMap { match in
+            var range = match.range
+            var value = source.substring(with: range)
+            let lower = value.lowercased()
+            guard lower.hasPrefix("http://") || lower.hasPrefix("https://") || lower.hasPrefix("www.") else { return nil }
+            while value.hasSuffix(")") && value.filter({ $0 == ")" }).count > value.filter({ $0 == "(" }).count {
+                range.length -= 1
+                value = source.substring(with: range)
+            }
+            guard let url = URL(string: lower.hasPrefix("www.") ? "https://" + value : value) else { return nil }
+            return (range, url)
+        }
+    }
     private static func listMarkerEnd(_ text: String) -> String.Index? {
         guard let match = listMarker.firstMatch(in: text, range: NSRange(text.startIndex..., in: text)),
               let range = Range(match.range, in: text) else { return nil }
@@ -458,6 +502,14 @@ struct MarkdownRenderer {
                 var shifted = mention
                 shifted.range.location -= range.location
                 return shifted
+            }
+            for (linkRange, url) in Self.userLinkRanges(in: part.string) {
+                let sourceRange = NSRange(location: range.location + linkRange.location, length: linkRange.length)
+                guard !mentions.contains(where: { NSIntersectionRange($0.range, sourceRange).length > 0 }) else { continue }
+                part.removeAttribute(AgentChatSlashStyle.token, range: linkRange)
+                part.removeAttribute(.baselineOffset, range: linkRange)
+                part.addAttributes([.font: nsFont, .foregroundColor: NSColor.linkColor,
+                                    .link: url, .underlineStyle: 0], range: linkRange)
             }
             if beforeCode {
                 let last = (part.string as NSString).paragraphRange(for: NSRange(location: part.length - 1, length: 0))

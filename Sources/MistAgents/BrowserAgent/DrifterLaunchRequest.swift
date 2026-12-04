@@ -113,6 +113,8 @@ struct DrifterLaunchRequest {
         let canonicalSkillsPath = BrowserAgentFileAccess.canonicalURL(skills.folder)?.path ?? skills.folder.resolvingSymlinksInPath().path
         let settings = ClaudeCodeJSON.object([
             "autoMemoryDirectory": .string(memory.folder.path),
+            // Chats never compact on their own (idle compaction included); `/compact` still works.
+            "autoCompactEnabled": .bool(false),
             "enabledPlugins": .object(["cc-plugin-plugin-authoring@builtin": .bool(false)]),
             // The advisor is a server tool (Opus) that `--tools` doesn't cover; it would escalate past the chat's model.
             // `-p` sessions withhold the claude.ai Artifact tools unless CLAUDE_CODE_ARTIFACT is set (`sdk_default_off`).

@@ -615,7 +615,7 @@ final class MistPlaceholderView: NSStackView {
     }
 }
 
-/// `MistNotice` for AppKit: a message and an optional action on a chip-fill strip, across the top of a pane.
+/// `MistNotice` for AppKit: a message and an optional action on a chip-fill strip, flush across the top of a pane.
 final class MistNoticeBar: NSView {
     let message = NSTextField.mistWrappingLabel(style: .secondary)
     let action = MistButton(title: "", size: .regular)
@@ -623,8 +623,6 @@ final class MistNoticeBar: NSView {
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         wantsLayer = true
-        layer?.cornerRadius = MistKit.Radius.innerCard
-        layer?.cornerCurve = .continuous
         phiLayer?.setBackgroundColor(.mistChipFill)
         message.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         let stack = NSStackView(views: [message, action])

@@ -101,15 +101,23 @@ private final class ViewThemeObservation {
                 return
             }
             self.bindProviderIfNeeded()
-            self.emitCurrentState()
+            // A view leaving its window keeps that window's colors; it takes the current state when attached again.
+            if newWindow != nil { self.emitCurrentState() }
         }
     }
-    
+
+    /// A view outside any window would fall back to `ThemeManager.shared`, whose KVO subscriptions slow with every
+    /// one alive app-wide, so it holds none: views themed before joining a window would each pay that twice.
     private func bindProviderIfNeeded() {
         guard let view else { return }
         let provider = view.themeStateProvider
+        guard view.window != nil || provider !== ThemeManager.shared else {
+            currentProvider = nil
+            providerSubscription = nil
+            return
+        }
         guard currentProvider !== provider else { return }
-        
+
         currentProvider = provider
         providerSubscription = provider.subscribe { [weak self] _, _ in
             self?.emitCurrentState()

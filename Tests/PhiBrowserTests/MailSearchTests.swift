@@ -12,7 +12,7 @@ final class MailSearchTests: XCTestCase {
         try await Task.sleep(for: .milliseconds(350))
         XCTAssertEqual(model.messages.map(\.subject), ["A message with images"])
         let message = try XCTUnwrap(model.messages.first)
-        model.selectMessage(message.id); XCTAssertEqual(model.selection, message.id)
+        model.selectMessage(message.id); XCTAssertEqual(model.selection, MailConversationKey(message))
         model.clearSearch()
         for _ in 0..<100 where model.messages.count != 200 { try await Task.sleep(for: .milliseconds(5)) }
         XCTAssertEqual(model.messages.count, 200); XCTAssertFalse(model.isSearching)

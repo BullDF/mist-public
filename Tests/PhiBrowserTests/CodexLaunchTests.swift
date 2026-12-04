@@ -43,6 +43,23 @@ final class CodexLaunchTests: XCTestCase {
         XCTAssertNil(CodexProtocol.markerName(fromReply: String(repeating: "字", count: 81)))
     }
 
+    func testRetitleInputWrapsConversationVerbatim() {
+        let transcript = "Opening question\n\nAnswer\n"
+        XCTAssertEqual(CodexProtocol.retitleInput(transcript),
+                       "Write a title for this conversation:\n<conversation>\n\(transcript)\n</conversation>")
+        XCTAssertTrue(CodexProtocol.retitleInstructions.contains("reply with only \(CodexProtocol.noTitle)"))
+    }
+
+    func testRetitleInputKeepsTheOpeningAndEndingOfLongConversations() {
+        let opening = String(repeating: "文", count: 100_000)
+        let ending = String(repeating: "é", count: 400_000)
+        let transcript = opening + "OMITTED" + ending
+        XCTAssertEqual(CodexProtocol.retitleInput(transcript),
+                       "Write a title for this conversation:\n<conversation>\n\(opening)\n[… 7 characters omitted …]\n\(ending)\n</conversation>")
+        XCTAssertEqual(CodexProtocol.retitleInput(opening + ending),
+                       "Write a title for this conversation:\n<conversation>\n\(opening)\(ending)\n</conversation>")
+    }
+
     func testMarkerThreadRoutesFinalReplyAndFinishesOnce() {
         func message(_ thread: String, _ text: String, type: String = "agentMessage") -> CodexJSON {
             .object(["method": .string("item/completed"), "params": .object(["threadId": .string(thread),
@@ -73,6 +90,12 @@ final class CodexLaunchTests: XCTestCase {
             XCTAssertEqual(thread.apply(completed(status: status)), .failed)
             XCTAssertNil(thread.apply(completed()))
         }
+        thread = CodexMarkerThread(id: "marker", parse: CodexProtocol.titleName)
+        XCTAssertNil(thread.apply(message("marker", CodexProtocol.noTitle)))
+        XCTAssertEqual(thread.apply(completed()), .failed)
+        thread = CodexMarkerThread(id: "marker", parse: CodexProtocol.titleName)
+        XCTAssertNil(thread.apply(message("marker", "Draft a visa letter")))
+        XCTAssertEqual(thread.apply(completed()), .named("Draft a visa letter"))
     }
 
     func testLunaModelPicksHighestNumericIDWithoutFallback() {
@@ -194,12 +217,13 @@ final class CodexLaunchTests: XCTestCase {
     func testLockdownArguments() {
         let args = CodexProtocol.arguments
         XCTAssertEqual(Array(args.prefix(3)), ["app-server", "--listen", "stdio://"])
-        for feature in ["multi_agent", "multi_agent_v2", "plugins", "apps", "skill_search", "tool_suggest", "browser_use", "browser_use_external", "computer_use", "goals", "hooks", "in_app_browser", "memories"] {
+        for feature in ["multi_agent", "multi_agent_v2", "plugins", "apps", "skill_search", "tool_suggest", "browser_use", "browser_use_external", "computer_use", "goals", "hooks", "in_app_browser", "memories", "async_compaction"] {
             XCTAssertTrue(zip(args, args.dropFirst()).contains { $0 == "--disable" && $1 == feature })
         }
         for feature in ["view_image", "sleep_tool", "image_generation"] { XCTAssertFalse(args.contains(feature)) }
         XCTAssertFalse(args.contains("web_search=\"disabled\""))
-        for config in ["web_search=\"live\"", "skills.include_instructions=false", "skills.bundled.enabled=false", "notify=[]", "agents.enabled=false", "mcp_servers={}", "sandbox_mode=\"read-only\"", "forced_login_method=\"chatgpt\"", "model_provider=\"openai\""] {
+        for config in ["web_search=\"live\"", "skills.include_instructions=false", "skills.bundled.enabled=false", "notify=[]", "agents.enabled=false", "mcp_servers={}", "sandbox_mode=\"read-only\"", "forced_login_method=\"chatgpt\"", "model_provider=\"openai\"",
+                       "model_auto_compact_token_limit_scope=\"body_after_prefix\"", "model_auto_compact_token_limit=9223372036854775807"] {
             XCTAssertTrue(args.contains(config))
         }
         let inheriting = CodexProtocol.arguments(for: .init(prompt: "", model: "model", effort: "low", cwd: URL(fileURLWithPath: "/owned"), inheritsCLIServers: true))

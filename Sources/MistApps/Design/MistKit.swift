@@ -78,6 +78,13 @@ extension ThemedColor {
     static let mistFocusRing = ThemedColor { theme, appearance in
         theme.color(for: .themeColor, appearance: appearance).withAlphaComponent(0.55)
     }
+    /// A hollow status dot's ring. A thin stroke in the dark theme tone, made to sit under white text, vanishes on a
+    /// dark sidebar, so dark appearances take the light tone lifted toward white.
+    static let mistDotRing = ThemedColor { theme, appearance in
+        let light = theme.color(for: .themeColor, appearance: .light)
+        guard appearance.isDark else { return light }
+        return light.blended(withFraction: 0.3, of: .white) ?? light
+    }
     /// Selected text in the apps' text views and fields, where macOS would use its highlight color (the accent's).
     static let mistTextSelection = ThemedColor { theme, appearance in
         theme.color(for: .themeColor, appearance: appearance).withAlphaComponent(appearance.isDark ? 0.45 : 0.28)

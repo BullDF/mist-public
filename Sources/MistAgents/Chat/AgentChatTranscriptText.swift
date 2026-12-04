@@ -47,7 +47,7 @@ enum AgentChatTranscriptText {
     /// The label of Johnny's Slack messages' sender, which names their peer rows.
     static let slackSender = "Slack"
 
-    static func render(_ items: [AgentChatItem]) -> String {
+    static func render(_ items: [AgentChatItem], includeCommandOutput: Bool = true) -> String {
         items.compactMap { item -> String? in
             switch item.kind {
             case let .userMessage(text, _): return "Johnny: " + text
@@ -58,7 +58,7 @@ enum AgentChatTranscriptText {
                 return "• \(AgentChatToolGroupKind.displayName(tool.name)) \(tool.inputSummary)" + suffix
             case let .shellCommand(command):
                 return "$ " + command.command + (command.exitCode.flatMap { $0 == 0 ? nil : " (exit \($0))" } ?? "")
-            case let .commandOutput(_, text, _): return text
+            case let .commandOutput(_, text, _): return includeCommandOutput ? text : nil
             case let .permissionRequest(request):
                 let suffix: String
                 if request.status == .denied { suffix = " (denied)" }

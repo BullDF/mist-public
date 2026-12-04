@@ -3877,6 +3877,90 @@
         }
       }
     },
+    "mail.reader.showQuotedText": {
+      "comment": "Mail reader - Tooltip and accessibility label for expanding quoted history",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Show quoted text"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Afficher le texte cité"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zitierten Text einblenden"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "引用文を表示"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "显示引用文本"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "顯示引用文字"
+          }
+        }
+      }
+    },
+    "mail.reader.hideQuotedText": {
+      "comment": "Mail reader - Tooltip and accessibility label for collapsing quoted history",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Hide quoted text"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Masquer le texte cité"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Zitierten Text ausblenden"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "引用文を非表示"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隐藏引用文本"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "隱藏引用文字"
+          }
+        }
+      }
+    },
     "mail.attachment.open": {
       "comment": "Mail attachment - Open in default app",
       "extractionState": "extracted_with_value",
@@ -13423,6 +13507,48 @@
         }
       }
     },
+    "browser.agentChat.retitle": {
+      "comment": "Chat header - Rename this chat from a summary of its whole conversation",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Retitle from Conversation"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Chat anhand des Gesprächs umbenennen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Renommer cette discussion d’après son contenu"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "会話の内容からチャット名を変更"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "根据对话内容重命名聊天"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "根據對話內容重新命名聊天"
+          }
+        }
+      }
+    },
     "browser.agentChat.markerName": {
       "comment": "Chat marker - Name field placeholder and accessibility label",
       "extractionState": "extracted_with_value",
@@ -15009,6 +15135,90 @@
           "stringUnit": {
             "state": "translated",
             "value": "在 %@ 中分享檔案"
+          }
+        }
+      }
+    },
+    "browser.agent.permission.slackReplyFile": {
+      "comment": "Permission to share a file as a Slack thread reply; %@ is the destination",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "share a file in a Slack thread in %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "eine Datei in einem Slack-Thread in %@ teilen"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "partager un fichier dans un fil Slack de %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%@ の Slack スレッドでファイルを共有"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 的 Slack 话题中分享文件"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 %@ 的 Slack 討論串中分享檔案"
+          }
+        }
+      }
+    },
+    "browser.agent.permission.slackFileTitle": {
+      "comment": "Slack file share preview, below the message the file is shared with; %@ is the file's title",
+      "extractionState": "extracted_with_value",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Attachment: %@"
+          }
+        },
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Anhang: %@"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pièce jointe : %@"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "添付ファイル：%@"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附件：%@"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "附件：%@"
           }
         }
       }
@@ -38597,6 +38807,18 @@
         "ja" : {"stringUnit": {"state": "translated", "value": "Gemini CLI が見つかりません。brew install gemini-cli でインストールしてください。"}},
         "zh-Hans" : {"stringUnit": {"state": "translated", "value": "未找到 Gemini CLI。请使用 brew install gemini-cli 安装。"}},
         "zh-Hant" : {"stringUnit": {"state": "translated", "value": "找不到 Gemini CLI。請使用 brew install gemini-cli 安裝。"}}
+      }
+    },
+    "browser.gemini.workspaceSettings" : {
+      "comment" : "Gemini - A settings file in the chat's folder blocks the launch, %@ is its path. Drifter is an app name, keep it in English",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "en" : {"stringUnit": {"state": "translated", "value": "Remove %@ to use Gemini here: it would override Drifter's settings."}},
+        "de" : {"stringUnit": {"state": "translated", "value": "Entferne %@, um Gemini hier zu verwenden: Die Datei würde die Einstellungen von Drifter überschreiben."}},
+        "fr" : {"stringUnit": {"state": "translated", "value": "Supprimez %@ pour utiliser Gemini ici : ce fichier remplacerait les paramètres de Drifter."}},
+        "ja" : {"stringUnit": {"state": "translated", "value": "ここで Gemini を使うには %@ を削除してください。このファイルは Drifter の設定を上書きします。"}},
+        "zh-Hans" : {"stringUnit": {"state": "translated", "value": "请删除 %@ 后再在此使用 Gemini：该文件会覆盖 Drifter 的设置。"}},
+        "zh-Hant" : {"stringUnit": {"state": "translated", "value": "請刪除 %@ 後再在此使用 Gemini：該檔案會覆寫 Drifter 的設定。"}}
       }
     },
     "browser.gemini.launchFailed" : {
@@ -67238,6 +67460,48 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "以分割畫面開啟"
+          }
+        }
+      }
+    },
+    "common.tabMultiSelectionContextMenu.reloadTabsAction" : {
+      "comment" : "Tab multi-selection context menu - reload all selected tabs",
+      "extractionState" : "extracted_with_value",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tabs neu laden"
+          }
+        },
+        "en" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Reload Tabs"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Actualiser les onglets"
+          }
+        },
+        "ja" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "タブを再読み込み"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新加载标签页"
+          }
+        },
+        "zh-Hant" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "重新載入分頁"
           }
         }
       }

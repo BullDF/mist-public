@@ -131,7 +131,7 @@ struct AgentSidebarStatusView: View {
                 .accessibilityLabel(Text(NSLocalizedString("mist.sidebar.agents.status.running", value: "Running", comment: "Agent sidebar - Running status accessibility label")))
         case .background:
             // A static ring, never the spinner: the agent's turn ended, but its background work still runs.
-            MistDot(color: .themeColor, isHollow: true)
+            MistDot(color: .mistDotRing, isHollow: true)
                 .accessibilityLabel(Text(NSLocalizedString("mist.sidebar.agents.status.background", value: "Running in background", comment: "Agent sidebar - Accessibility label for an idle chat whose background task or monitor still runs")))
         case .needsInput:
             dot(.orange, label: NSLocalizedString("mist.sidebar.agents.status.needsInput", value: "Needs input", comment: "Agent sidebar - Needs input status accessibility label"))

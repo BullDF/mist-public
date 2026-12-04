@@ -64,6 +64,7 @@ final class AgentConversation: ObservableObject, Identifiable {
     @Published var title: String
     var autoTitle: String
     var manualTitle: String?
+    @Published private(set) var retitling = false
     @Published var pendingSessionTitle: String?
     var onSessionTitleSent: (() -> Void)?
     @Published private(set) var items: [AgentChatItem] = []
@@ -159,6 +160,10 @@ final class AgentConversation: ObservableObject, Identifiable {
         var next = markers
         AgentChatMarkers.applyGeneratedName(&next, itemId: itemId, name: name, replacing: defaultName)
         if next != markers { markers = next }
+    }
+
+    func setRetitling(_ retitling: Bool) {
+        self.retitling = retitling
     }
 
     func setHandOff(_ handOff: AgentHandOff?) {

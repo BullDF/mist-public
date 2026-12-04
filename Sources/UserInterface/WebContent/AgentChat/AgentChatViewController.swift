@@ -59,6 +59,7 @@ final class AgentChatViewController: NSViewController, MistAppPage {
                                                                        origin: .init(store: store, chatId: id, anchor: mountAnchor), panel: presentation == .panel,
                                                                        onTranscriptScroll: { [weak self] in self?.setTranscript($0) },
                                                                        onRevealMarker: { [weak self] in self?.revealMarker($0) },
+                                                                       onRetitle: { [store] in store.retitle(id) },
                                                                        onTogglePreviews: { [store] in store.setBrowserPreviewHidden(id, !store.isBrowserPreviewHidden(id)) }))
         } else {
             hosting = MistKitHostingView(rootView: MistPlaceholder(message: AgentChatStrings.unavailable)
@@ -237,6 +238,7 @@ private struct DrifterChatPage: View {
     var panel = false
     var onTranscriptScroll: (AgentChatTranscriptScroll) -> Void = { _ in }
     var onRevealMarker: (String) -> Void = { _ in }
+    var onRetitle: () -> Void = {}
     var onTogglePreviews: () -> Void = {}
     var body: some View {
         VStack(spacing: 0) {
@@ -253,7 +255,20 @@ private struct DrifterChatPage: View {
                     Spacer(minLength: 0)
                     if conversation.status == .awaitingPermission { Text(AgentChatStrings.waiting(for: conversation.items)).mistText(.secondary) }
                     HStack(spacing: 4) {
-                        AgentChatMarkerListButton(markers: conversation.markers, conversation: conversation, jump: onRevealMarker).equatable()
+                        if !conversation.items.isEmpty {
+                            Button(action: onRetitle) {
+                                if conversation.retitling {
+                                    ProgressView().controlSize(.small)
+                                } else {
+                                    Image(systemName: "wand.and.stars")
+                                }
+                            }.buttonStyle(.mistIcon).disabled(conversation.retitling)
+                                .customTooltip(AgentChatStrings.retitle).accessibilityLabel(AgentChatStrings.retitle)
+                                .accessibilityIdentifier("agentChat.retitle")
+                        }
+                        if !conversation.markers.isEmpty {
+                            AgentChatMarkerListButton(markers: conversation.markers, conversation: conversation, jump: onRevealMarker).equatable()
+                        }
                         if layout.hasPreviewCards {
                             let title = layout.previewsHidden ? AgentChatStrings.showPreviews : AgentChatStrings.hidePreviews
                             Button(action: onTogglePreviews) {
@@ -687,10 +702,10 @@ final class AgentChatTranscriptScroll: NSScrollView {
     private var clicks = 0
     /// Whether the trackpad gesture under way began over this transcript; its later events don't hit-test again.
     private var gestureOverTranscript = false
-    /// The bottoms the document has had during the live scroll under way, first the one it started at;
-    /// AppKit may settle the scroll at any of them.
+    /// The bottoms the document has had during the bounce, starting with the one at its start;
+    /// AppKit may settle the bounce at any of them.
     private var liveBottoms: [CGFloat] = []
-    /// Whether the live scroll under way went past the bottom, so its bounce brings it back up.
+    /// Whether the bounce is returning from past the bottom.
     private var liveOverscrolled = false
     private var scrollBottom: CGFloat { max(0, document.frame.height - contentSize.height) }
     /// Keeps the rows to this column of a scroll view spanning the page; otherwise they fill it.
@@ -744,17 +759,31 @@ final class AgentChatTranscriptScroll: NSScrollView {
                 guard let self, let document = self.documentView else { return }
                 let bottom = self.scrollBottom
                 let y = self.contentView.bounds.minY
-                if self.liveScrolling && y > bottom + 0.5 { self.liveOverscrolled = true }
+                if self.liveScrolling && y > bottom + 0.5 && !self.liveOverscrolled {
+                    self.liveBottoms = [bottom]
+                    self.liveOverscrolled = true
+                }
                 guard !self.updating, !self.jumping else { return }
-                if self.followsBottom, self.liveScrolling,
+                let landed = self.liveScrolling && self.liveOverscrolled &&
+                    AgentChatBottomFollow.bounceLands(y: y, bottom: bottom, bounceBottoms: self.liveBottoms)
+                if landed {
+                    self.liveOverscrolled = false
+                    self.liveBottoms = [y]
+                }
+                if self.followsBottom, self.liveScrolling, !landed,
                    AgentChatBottomFollow.scrollsAway(y: y, bottom: bottom, overscrolled: self.liveOverscrolled, earlierBottoms: self.liveBottoms) {
                     self.followsBottom = false
                 } else {
                     // A bounce that ends while the agent streams settles at a bottom AppKit knew earlier in the
-                    // live scroll, which isn't the reader scrolling away.
+                    // bounce, which isn't the reader scrolling away.
                     let slack = self.liveScrolling && self.followsBottom ? max(0, bottom - (self.liveBottoms.first ?? bottom)) : 0
+                    let wasFollowing = self.followsBottom
                     self.followsBottom = AgentChatBottomFollow.follows(distance: document.bounds.height - self.contentView.bounds.maxY,
                                                                        following: self.followsBottom, slack: slack)
+                    if self.liveScrolling && !wasFollowing && self.followsBottom {
+                        self.liveBottoms = [bottom]
+                        self.liveOverscrolled = y > bottom + 0.5
+                    }
                 }
                 if self.needsNewWindow { self.rewindow() }
             },
@@ -3563,6 +3592,8 @@ final class AgentChatComposer: NSView, ObservableObject {
     }
     /// `/clear` sent before any chat exists.
     var onClearWithoutChat: (() -> Void)?
+    /// A clicked attachment before any chat exists.
+    var onOpenLaunchAttachment: ((AgentAttachment) -> Void)?
     /// A launch surface's process-local draft, before any conversation exists.
     var onLaunchDraftChange: ((AgentComposerDraft) -> Void)?
     private var statusSubscription: AnyCancellable?
@@ -3834,7 +3865,9 @@ final class AgentChatComposer: NSView, ObservableObject {
         }
         strip.onOpen = { [weak self] index in
             guard let self, self.attachments.indices.contains(index) else { return }
-            self.conversation?.onOpenAttachment?(self.attachments[index])
+            let attachment = self.attachments[index]
+            if let conversation = self.conversation { conversation.onOpenAttachment?(attachment) }
+            else { self.onOpenLaunchAttachment?(attachment) }
         }
         editor.hasAttachments = !attachments.isEmpty
         strip.isHidden = attachments.isEmpty

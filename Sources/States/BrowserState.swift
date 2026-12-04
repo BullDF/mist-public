@@ -1931,6 +1931,38 @@ class BrowserState {
         copyURLsToPasteboard(urls)
     }
 
+    /// Reloads every selected tab in place, without activating any: split
+    /// partners and the open tabs of selected bookmarks included. An app tab
+    /// reloads through its native page (Mail refreshes), never its placeholder.
+    @MainActor
+    func reloadMultiSelectedTabs(bypassingCache: Bool = false) {
+        let tabs = multiSelectedLiveTabs
+        clearMultiSelection()
+        let container = windowController?.mainSplitViewController.webContentContainerViewController
+        for tab in tabs {
+            if tab.appAddress != nil {
+                _ = container?.appPage(for: tab)?.performPageCommand(
+                    bypassingCache ? .IDC_RELOAD_BYPASSING_CACHE : .IDC_RELOAD)
+            } else {
+                tab.reloadPage(bypassingCache: bypassingCache)
+            }
+        }
+    }
+
+    var hasLiveMultiSelectedTabs: Bool {
+        !multiSelectedLiveTabs.isEmpty
+    }
+
+    private var multiSelectedLiveTabs: [Tab] {
+        let selectedIds = Set(orderedMultiSelectedTabsIncludingSplitPartners.map(\.guid))
+        let bookmarkGuids = multiSelectionBookmarkGuidsIncludingImplicitActive
+        return tabs.filter { tab in
+            guard tab.webContentWrapper != nil else { return false }
+            return selectedIds.contains(tab.guid)
+                || bookmarkGuidBacking(tab).map(bookmarkGuids.contains) == true
+        }
+    }
+
     /// Copies links for an explicit bookmark selection without consulting or
     /// clearing the sidebar's multi-selection. Selected descendants of a
     /// selected folder are suppressed by the shared bookmark-root semantics.

@@ -180,7 +180,8 @@ private struct DrifterHomeComposerHost: NSViewRepresentable {
 private extension DrifterHomeStatus {
     var color: ThemedColor {
         switch self {
-        case .working, .background: .themeColor
+        case .working: .themeColor
+        case .background: .mistDotRing
         case .needsYou: .mistAttention
         case .idle: .textTertiary
         case .failed: .mistError

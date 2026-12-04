@@ -119,7 +119,7 @@ final class MailComposeModelTests: XCTestCase {
         model.selectMessage(first.id); await model.newMessage(); let compose = try XCTUnwrap(model.compose)
         compose.update { $0.subject = "Keep me" }
         model.selectMessage(second.id); try await waitFor { model.compose == nil }
-        XCTAssertEqual(model.selection, second.id); XCTAssertEqual(source.draftValues[compose.draft.id]?.subject, "Keep me")
+        XCTAssertEqual(model.selection, MailConversationKey(second)); XCTAssertEqual(source.draftValues[compose.draft.id]?.subject, "Keep me")
         await model.newMessage(); let id = model.compose?.draft.id
         model.selectMailbox(model.state.mailboxes[0].id.uuidString)
         XCTAssertEqual(model.compose?.draft.id, id); await model.closeCompose()

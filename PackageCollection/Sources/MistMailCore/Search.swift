@@ -41,19 +41,44 @@ extension MailEngine {
         }.map(\.summary)
     }
     public func searchServer(_ query: String, mailbox mailboxID: UUID) async throws -> [MailMessageSummary] {
+        try deduplicate(await storeServerHits(.text(query), mailbox: mailboxID).records)
+    }
+
+    func storeServerHits(_ query: MailUIDQuery, mailbox mailboxID: UUID) async throws -> (records: [StoredMessage], inserted: Bool) {
         let box = try store.mailbox(mailboxID), account = try account(box.accountID)
         let transport = try await connection(account.id)
         let selection = try await transport.select(box.name)
+        try Task.checkCancellation()
         if let validity = box.uidValidity, validity != selection.uidValidity { try await syncMailbox(mailboxID) }
-        let current = try store.mailbox(mailboxID)
-        let hits = try await transport.search(.text(query), in: box.name)
-        let existing = try store.messages(mailboxID: mailboxID)
+        let hits = Set(try await transport.search(query, in: box.name))
+        guard !hits.isEmpty else { return ([], false) }
+        var existing = try store.messages(mailboxID: mailboxID, uids: hits)
         let known = Set(existing.map { $0.remote.uid })
-        let remote = try await transport.fetch(hits.filter { !known.contains($0) }, in: box.name, gmail: account.isGmail)
-        _ = try store.mailbox(mailboxID)
-        for value in remote { try store.save(makeStored(value, mailbox: current)) }
-        try changed([mailboxID])
-        let records = try store.messages(mailboxID: mailboxID).filter { hits.contains($0.remote.uid) }.sorted { $0.remote.date > $1.remote.date }
-        return deduplicate(records)
+        let missing = hits.subtracting(known).sorted()
+        let remote = missing.isEmpty ? [] : try await transport.fetch(missing, in: box.name, gmail: account.isGmail)
+        try Task.checkCancellation()
+        var current = try store.mailbox(mailboxID)
+        guard current.uidValidity == nil || current.uidValidity == selection.uidValidity else { return ([], false) }
+        func matches(_ message: MailRemoteMessage) -> Bool {
+            if case .header(_, let value) = query {
+                return message.messageID.map(MailThreading.normalize) == MailThreading.normalize(value)
+            }
+            return true
+        }
+        if !missing.isEmpty { existing = try store.messages(mailboxID: mailboxID, uids: hits) }
+        let currentUIDs = Set(existing.map { $0.remote.uid })
+        let newRecords = remote.filter { !currentUIDs.contains($0.uid) && matches($0) }.map { makeStored($0, mailbox: current) }
+        if !newRecords.isEmpty {
+            try store.db.transaction {
+                if current.uidValidity == nil {
+                    current.uidValidity = selection.uidValidity
+                    try store.save(current)
+                }
+                for record in newRecords { try store.saveWithoutTransaction(record) }
+            }
+            try changed([mailboxID])
+        }
+        let records = (existing + newRecords).filter { matches($0.remote) }
+        return (records.sorted { $0.remote.date > $1.remote.date }, !newRecords.isEmpty)
     }
 }

@@ -40,10 +40,16 @@ final class StoreTests: XCTestCase {
             let store = try MailStore(base: base)
             try store.save(account); try store.save(Mailbox(id: boxID, accountID: account.id, name: "INBOX"))
             try store.save(StoredMessage(id: messageID, accountID: account.id, mailboxID: boxID, remote: .init(uid: 1, parts: [part]), attachments: [attachment]))
-            try store.db.execute("DROP TABLE attachments"); try store.db.execute("PRAGMA user_version=1")
+            try store.db.execute("DROP TABLE attachments")
+            try store.db.execute("DROP INDEX messages_thread")
+            try store.db.execute("ALTER TABLE messages DROP COLUMN thread_key")
+            try store.db.execute("DROP INDEX messages_message_key")
+            try store.db.execute("ALTER TABLE messages DROP COLUMN message_key")
+            try store.db.execute("DROP TABLE thread_links")
+            try store.db.execute("PRAGMA user_version=1")
         }
         let migrated = try MailStore(base: base)
-        XCTAssertEqual(try migrated.db.rows("PRAGMA user_version").first?["user_version"]?.int, 2)
+        XCTAssertEqual(try migrated.db.rows("PRAGMA user_version").first?["user_version"]?.int, 4)
         XCTAssertEqual(try migrated.db.rows("SELECT id FROM attachments").first?["id"]?.string, attachment.id.uuidString)
     }
     func testPersistenceSearchIndexAndCascade() throws {

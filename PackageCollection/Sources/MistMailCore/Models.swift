@@ -212,11 +212,14 @@ public struct MailMessageSummary: Codable, Equatable, Identifiable, Sendable {
     public var hasAttachments: Bool
     public var uid: UInt32
     public var gmailMessageID: String?
+    public var threadKey: String?
     public init(id: UUID, accountID: UUID, mailboxID: UUID, sender: [MailAddress], recipients: [MailAddress] = [],
-                subject: String, snippet: String, date: Date, flags: Set<String>, hasAttachments: Bool, uid: UInt32, gmailMessageID: String? = nil) {
+                subject: String, snippet: String, date: Date, flags: Set<String>, hasAttachments: Bool, uid: UInt32,
+                gmailMessageID: String? = nil, threadKey: String? = nil) {
         self.id = id; self.accountID = accountID; self.mailboxID = mailboxID; self.sender = sender; self.recipients = recipients
         self.subject = subject; self.snippet = snippet; self.date = date; self.flags = flags
         self.hasAttachments = hasAttachments; self.uid = uid; self.gmailMessageID = gmailMessageID
+        self.threadKey = threadKey
     }
 }
 

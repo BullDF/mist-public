@@ -96,6 +96,8 @@ enum MailStrings {
     static var storageFailure: String { NSLocalizedString("mail.errors.storage", value: "Couldn't save mail data. Please try again.", comment: "Mail account form - Local database or file error") }
     static var openLink: String { NSLocalizedString("mail.reader.openLink", value: "Open Link", comment: "Mail body context menu - Open link in a Mist tab") }
     static var retry: String { NSLocalizedString("mail.reader.retry", value: "Retry", comment: "Mail reader - Retry loading message") }
+    static var showQuotedText: String { NSLocalizedString("mail.reader.showQuotedText", value: "Show quoted text", comment: "Mail reader - Tooltip and accessibility label for expanding quoted history") }
+    static var hideQuotedText: String { NSLocalizedString("mail.reader.hideQuotedText", value: "Hide quoted text", comment: "Mail reader - Tooltip and accessibility label for collapsing quoted history") }
     static var openAttachment: String { NSLocalizedString("mail.attachment.open", value: "Open", comment: "Mail attachment - Open in default app") }
     static var saveAttachment: String { NSLocalizedString("mail.attachment.save", value: "Save As…", comment: "Mail attachment - Save a copy") }
     static var attachment: String { NSLocalizedString("mail.attachment.unnamed", value: "Attachment", comment: "Mail attachment - Missing filename") }

@@ -101,7 +101,7 @@ struct MistPlaceholder: View {
     }
 }
 
-/// A notice across the top of a pane: a message and an optional action, on a chip-fill strip.
+/// A notice flush across the top of a pane: a message and an optional action, on a chip-fill strip.
 struct MistNotice: View {
     let message: String
     var actionTitle: String?
@@ -118,7 +118,7 @@ struct MistNotice: View {
         .padding(.trailing, 6)
         .padding(.vertical, 6)
         .frame(minHeight: 40)
-        .background { RoundedRectangle(cornerRadius: MistKit.Radius.innerCard, style: .continuous).themedFill(.mistChipFill) }
+        .background { Rectangle().themedFill(.mistChipFill) }
     }
 }
 
@@ -461,7 +461,8 @@ struct MistTileCard<Content: View, Detail: View, Trailing: View>: View {
                     Text(tokens[index].text)
                         .allowsHitTesting(false)
                         .accessibilityHidden(true)
-                        .layoutValue(key: MistTileCardPart.self, value: .token(paragraph: paragraph, glued: tokens[index].glued))
+                        .layoutValue(key: MistTileCardPart.self, value: .token(paragraph: paragraph, glued: tokens[index].glued,
+                                                                               breaksAfter: tokens[index].breaksAfter))
                 }
             }
             detail.frame(maxWidth: .infinity, alignment: .leading).layoutValue(key: MistTileCardPart.self, value: .detail)
@@ -472,23 +473,28 @@ struct MistTileCard<Content: View, Detail: View, Trailing: View>: View {
         .mistCardBackground(.inner)
     }
 
-    /// A paragraph's words, each with the spaces after it. A word longer than `MistTileCardFlow.longWord` characters
-    /// comes as one token per character, glued to the one before, so the flow can break it where a line ends.
-    private static func tokens(in paragraph: AttributedString) -> [(text: AttributedString, glued: Bool)] {
+    /// A paragraph's words, each with the spaces after it. A word longer than `LongWordBreaks.length` characters
+    /// comes as one token per character, glued to the one before and marked where it prefers to break, so the flow can
+    /// fill the line with it, breaking after the last separator that fits, else between any two characters.
+    private static func tokens(in paragraph: AttributedString) -> [(text: AttributedString, glued: Bool, breaksAfter: Bool)] {
         let characters = paragraph.characters
-        var tokens: [(text: AttributedString, glued: Bool)] = []
+        var tokens: [(text: AttributedString, glued: Bool, breaksAfter: Bool)] = []
         func append(_ range: Range<AttributedString.Index>) {
             let wordEnd = characters[range].lastIndex { !$0.isWhitespace }.map { characters.index(after: $0) } ?? range.upperBound
-            guard characters.distance(from: range.lowerBound, to: wordEnd) > MistTileCardFlow.longWord else {
-                tokens.append((AttributedString(paragraph[range]), false))
+            guard characters.distance(from: range.lowerBound, to: wordEnd) > LongWordBreaks.length else {
+                tokens.append((AttributedString(paragraph[range]), false, false))
                 return
             }
+            let word = Array(characters[range.lowerBound..<wordEnd])
             var index = range.lowerBound
+            var offset = 0
             while index < wordEnd {
                 let next = characters.index(after: index)
                 let end = next == wordEnd ? range.upperBound : next
-                tokens.append((AttributedString(paragraph[index..<end]), index != range.lowerBound))
+                tokens.append((AttributedString(paragraph[index..<end]), index != range.lowerBound,
+                               LongWordBreaks.breaksAfter(word, at: offset)))
                 index = next
+                offset += 1
             }
         }
         var start = characters.startIndex
@@ -544,7 +550,7 @@ extension MistTileCard where Detail == EmptyView, Trailing == EmptyView {
 }
 
 private enum MistTileCardPart: LayoutValueKey, Equatable {
-    case content, token(paragraph: Int, glued: Bool), detail, trailing
+    case content, token(paragraph: Int, glued: Bool, breaksAfter: Bool), detail, trailing
     static let defaultValue = MistTileCardPart.content
 }
 
@@ -614,12 +620,12 @@ private struct MistTileCardLayout: Layout {
 
     private func flowed(_ offeredWidth: CGFloat?, _ subviews: Subviews, detail detailView: LayoutSubview?,
                         trailing: CGSize?, inset: CGFloat) -> Frames {
-        let tokenViews = subviews.dropFirst(2).compactMap { view -> (LayoutSubview, Int, Bool)? in
-            guard case let .token(paragraph, glued) = view[MistTileCardPart.self] else { return nil }
-            return (view, paragraph, glued)
+        let tokenViews = subviews.dropFirst(2).compactMap { view -> (LayoutSubview, Int, Bool, Bool)? in
+            guard case let .token(paragraph, glued, breaksAfter) = view[MistTileCardPart.self] else { return nil }
+            return (view, paragraph, glued, breaksAfter)
         }
-        let tokens = tokenViews.map { view, paragraph, glued in
-            MistTileCardFlow.Token(paragraph: paragraph, glued: glued, metrics: metrics(of: view, width: nil))
+        let tokens = tokenViews.map { view, paragraph, glued, breaksAfter in
+            MistTileCardFlow.Token(paragraph: paragraph, glued: glued, breaksAfter: breaksAfter, metrics: metrics(of: view, width: nil))
         }
         let trailingInset = trailing.map { spacing + $0.width } ?? 0
         let idealWidth = { inset + trailingInset + (Dictionary(grouping: tokens, by: \.paragraph).values
@@ -703,13 +709,12 @@ enum MistTileCardFlow {
         var lastBaseline: CGFloat
     }
 
-    /// Words longer than this many characters break between any two characters where a line ends.
-    static let longWord = 16
-
     struct Token {
         var paragraph: Int
         /// The token continues the previous token's word: a character of a long word.
         var glued = false
+        /// A long word prefers to break after this character.
+        var breaksAfter = false
         var metrics: Metrics
     }
 
@@ -780,25 +785,51 @@ enum MistTileCardFlow {
                 y += lineSpacing
                 paragraph = tokens[start].paragraph
             }
-            let wordWidth = tokens[start..<end].reduce(0) { $0 + $1.metrics.size.width }
+            if end - start > 1 {
+                // A long word fills the rest of each line, breaking after its last separator that fits or else after
+                // the last character that fits, and the next word follows its last character.
+                var index = start
+                while index < end {
+                    if line.isEmpty { lineWidth = width(forLineStartingWith: index) }
+                    var fit = index
+                    var room = lineWidth - used
+                    while fit < end, tokens[fit].metrics.size.width <= room {
+                        room -= tokens[fit].metrics.size.width
+                        fit += 1
+                    }
+                    if fit == end {
+                        for token in index..<end { add(token) }
+                        break
+                    }
+                    if fit == index {
+                        // Not one more character fits: a full line moves on, an empty one takes the character anyway.
+                        if line.isEmpty {
+                            add(index)
+                            index += 1
+                        }
+                        finishLine()
+                        continue
+                    }
+                    let stop = (index..<fit).last { tokens[$0].breaksAfter }.map { $0 + 1 } ?? fit
+                    for token in index..<stop { add(token) }
+                    finishLine()
+                    index = stop
+                }
+                start = end
+                continue
+            }
+            let wordWidth = tokens[start].metrics.size.width
             if !line.isEmpty && used + wordWidth > lineWidth { finishLine() }
             if line.isEmpty { lineWidth = width(forLineStartingWith: start) }
             if used + wordWidth <= lineWidth {
-                for index in start..<end { add(index) }
-            } else if end - start == 1 {
+                add(start)
+            } else {
                 // A single token wider than an empty line wraps inside itself.
                 let wrapped = measure(start, lineWidth)
                 let frame = CGRect(x: 0, y: y, width: lineWidth, height: wrapped.size.height)
                 result.placements.append(Placement(frame: frame, proposedWidth: lineWidth))
                 result.lines.append(Line(frame: frame, firstBaseline: wrapped.firstBaseline, lastBaselineY: y + wrapped.lastBaseline))
                 y = frame.maxY
-            } else {
-                // A long word wider than an empty line fills each line with its characters, and the next word follows
-                // its last character.
-                for index in start..<end {
-                    if !line.isEmpty && used + tokens[index].metrics.size.width > lineWidth { finishLine() }
-                    add(index)
-                }
             }
             start = end
         }
@@ -826,8 +857,8 @@ struct MistImagePreview: View {
     }
 }
 
-/// The unread dot, in the theme color unless a status asks for another. Hollow, it's a ring: an agent chat's
-/// background work still running after its turn ended.
+/// The unread dot, in the theme color unless a status asks for another. Hollow, it's a ring, in `mistDotRing`: an
+/// agent chat's background work still running after its turn ended.
 struct MistDot: View {
     var color: ThemedColor = .themeColor
     var isHollow = false

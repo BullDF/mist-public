@@ -30,8 +30,29 @@ final class GeminiTests: XCTestCase {
             "GOOGLE_APPLICATION_CREDENTIALS": "/wrong", "CLOUDSDK_CONFIG": "/wrong", "ANTHROPIC_API_KEY": "wrong",
             "OPENAI_API_KEY": "wrong", "GOOGLE_API_KEY": "wrong"], key: "fixture-key", cliHome: folder)
         XCTAssertEqual(env, ["PATH": "/usr/bin", "GEMINI_API_KEY": "fixture-key", "GEMINI_CLI_HOME": folder.path,
-            "GEMINI_CLI_TRUST_WORKSPACE": "true", "GEMINI_CLI_NO_RELAUNCH": "true",
-            "GEMINI_CLI_SYSTEM_SETTINGS_PATH": folder.appendingPathComponent(".gemini/settings.json").path])
+            "GEMINI_CLI_TRUST_WORKSPACE": "true", "GEMINI_CLI_NO_RELAUNCH": "true"])
+    }
+
+    func testWorkspaceSettingsBlockTheLaunch() async throws {
+        let folder = try temporaryFolder(), settings = folder.appendingPathComponent(".gemini/settings.json")
+        let request = GeminiLaunchRequest(prompt: "", model: "model", effort: "high", cwd: folder, drifterHome: folder,
+            cliHome: folder.appendingPathComponent("cli"), preload: folder, instructions: "")
+        XCTAssertNil(request.workspaceSettings)
+        try FileManager.default.createDirectory(at: settings.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "{}".write(to: settings, atomically: true, encoding: .utf8)
+        XCTAssertEqual(request.workspaceSettings?.path, settings.path)
+        let executable = folder.appendingPathComponent("bin/gemini")
+        try FileManager.default.createDirectory(at: executable.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try "#!/bin/sh\n".write(to: executable, atomically: true, encoding: .utf8)
+        try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: executable.path)
+        let environment = ClaudeCodeEnvironment(variables: ["PATH": executable.deletingLastPathComponent().path], executable: nil)
+        do {
+            _ = try await GeminiProcess.launch(request, environment: environment, readKey: { _ in "fixture-key" })
+            XCTFail("launched with workspace settings")
+        } catch let GeminiError.workspaceSettings(file) {
+            XCTAssertEqual(file.path, settings.path)
+        }
+        XCTAssertFalse(FileManager.default.fileExists(atPath: request.cliHome.path))
     }
 
     func testCatalogSelectionAndEfforts() throws {
@@ -60,6 +81,8 @@ final class GeminiTests: XCTestCase {
         XCTAssertEqual(aliases["mist-gemini-3.8-flash-xhigh"], .null)
         XCTAssertEqual(settings["security"]["auth"]["selectedType"].string, "gemini-api-key")
         XCTAssertEqual(settings["tools"]["confirmationRequired"].array, [.string("*")])
+        XCTAssertEqual(settings["model"]["compressionThreshold"].integer, 1)
+        XCTAssertEqual(settings["contextManagement"]["tools"]["outputMasking"]["protectionThresholdTokens"].integer, Int(Int32.max))
         let file = AgentAttachment.file(.init(url: URL(fileURLWithPath: "/example/attachment.txt")))
         let image = AgentAttachment.image(.init(data: Data([1, 2, 3]), mediaType: "image/png"))
         let prompt = GeminiProtocol.prompt(sessionId: "example", text: "Read this", attachments: [file, image], supportsImages: true)

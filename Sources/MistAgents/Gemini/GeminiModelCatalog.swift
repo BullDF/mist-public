@@ -169,7 +169,7 @@ actor GeminiModelCatalog {
 }
 
 enum GeminiError: LocalizedError {
-    case missingKey(URL), missingExecutable, launchFailed, invalidResponse, turnFailed, exited
+    case missingKey(URL), missingExecutable, workspaceSettings(URL), launchFailed, invalidResponse, turnFailed, exited
 
     var errorDescription: String? {
         switch self {
@@ -179,6 +179,9 @@ enum GeminiError: LocalizedError {
         case .missingExecutable:
             NSLocalizedString("browser.gemini.notFound", value: "Gemini CLI wasn't found. Install it with brew install gemini-cli.",
                 comment: "Gemini - CLI not installed, keep the terminal command in English")
+        case let .workspaceSettings(file):
+            String(format: NSLocalizedString("browser.gemini.workspaceSettings", value: "Remove %@ to use Gemini here: it would override Drifter's settings.",
+                comment: "Gemini - A settings file in the chat's folder blocks the launch, %@ is its path. Drifter is an app name, keep it in English"), file.path)
         case .launchFailed:
             NSLocalizedString("browser.gemini.launchFailed", value: "Gemini couldn't start.", comment: "Gemini - Process launch failed")
         case .invalidResponse:

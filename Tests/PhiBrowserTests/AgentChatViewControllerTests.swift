@@ -2055,6 +2055,36 @@ final class AgentChatViewControllerTests: XCTestCase {
         XCTAssertEqual(scroll.contentView.bounds.maxY, document.frame.height, accuracy: 1)
     }
 
+    func testAScrollUpAfterABounceAtTheBottomDuringGrowthStopsFollowing() throws {
+        let conversation = longTranscript()
+        let scroll = transcriptScroll(conversation)
+        let document = try XCTUnwrap(scroll.documentView)
+        NotificationCenter.default.post(name: NSScrollView.willStartLiveScrollNotification, object: scroll)
+        scrollTranscript(scroll, to: document.frame.height - scroll.contentSize.height - 300)
+        XCTAssertFalse(scroll.followsBottom)
+
+        func appendItem(_ id: String) {
+            conversation.update(items: conversation.items + [.init(id: id, kind: .userMessage(text: String(repeating: "Streamed during the bounce. ", count: 40), images: []))], status: .running)
+            scroll.setContent(AgentChatTranscriptRows(conversation: conversation))
+            scroll.layoutSubtreeIfNeeded()
+        }
+        appendItem("first-growth")
+        scrollTranscript(scroll, to: document.frame.height - scroll.contentSize.height)
+        XCTAssertTrue(scroll.followsBottom)
+        scrollTranscript(scroll, to: document.frame.height - scroll.contentSize.height + 40)
+        appendItem("bounce-growth")
+        scrollTranscript(scroll, to: document.frame.height - scroll.contentSize.height)
+        scrollTranscript(scroll, to: document.frame.height - scroll.contentSize.height - 60)
+        XCTAssertFalse(scroll.followsBottom)
+        XCTAssertFalse(scroll.jumpButton.isHidden)
+        let position = scroll.contentView.bounds.minY
+        appendItem("later-growth")
+        XCTAssertEqual(scroll.contentView.bounds.minY, position, accuracy: 1)
+        NotificationCenter.default.post(name: NSScrollView.didEndLiveScrollNotification, object: scroll)
+        scroll.layoutSubtreeIfNeeded()
+        XCTAssertEqual(scroll.contentView.bounds.minY, position, accuracy: 1)
+    }
+
     func testRunningAgentUpdatesApplyAnIntervalApart() {
         let conversation = AgentConversation()
         conversation.update(items: [.init(id: "user", kind: .userMessage(text: "Hello", images: []))], status: .running)

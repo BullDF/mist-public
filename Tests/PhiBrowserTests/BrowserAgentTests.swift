@@ -1276,13 +1276,18 @@ final class BrowserAgentTests: XCTestCase {
             XCTAssertEqual(card("slack_add_reaction", channel: id, extra: ["emoji": .string("wave")])?.title,
                            "Drifter wants to react with :wave: in " + destination)
             XCTAssertEqual(card("slack_complete_file_upload", channel: id)?.title, "Drifter wants to share a file in " + destination)
+            XCTAssertEqual(card("slack_complete_file_upload", channel: id, extra: ["thread_ts": .string("123.4")])?.title,
+                           "Drifter wants to share a file in a Slack thread in " + destination)
         }
         XCTAssertEqual(card("slack_complete_file_upload", channel: "")?.title, "Drifter wants to upload a file to Slack")
         XCTAssertEqual(AgentChatStrings.browserPermission(.init(requestId: "p", toolName: "mcp__mistbrowser__slack_complete_file_upload", summary: "", input: .object([:])))?.title,
                        "Drifter wants to upload a file to Slack")
-        XCTAssertEqual(card("slack_complete_file_upload", extra: ["title": .string("Report"), "initial_comment": .string("For review")])?.detail, "Report\nFor review")
-        XCTAssertEqual(card("slack_complete_file_upload", extra: ["title": .string("Report")])?.detail, "Report")
-        XCTAssertEqual(card("slack_complete_file_upload", extra: ["initial_comment": .string("For review")])?.detail, "For review")
+        let shared = card("slack_complete_file_upload", extra: ["title": .string("Report"), "initial_comment": .string("For <@U123> in <#C1>")])
+        XCTAssertEqual(shared?.message, "For @Manju Rao in #general")
+        XCTAssertEqual(shared?.detail, "Attachment: Report")
+        XCTAssertNil(card("slack_complete_file_upload", extra: ["title": .string("Report")])?.message)
+        XCTAssertNil(card("slack_complete_file_upload", extra: ["initial_comment": .string("For review")])?.detail)
+        XCTAssertNil(card("slack_complete_file_upload", extra: ["title": .string("")])?.detail)
         XCTAssertNil(card("slack_complete_file_upload")?.detail)
         let formatter = DateFormatter()
         formatter.dateStyle = .medium

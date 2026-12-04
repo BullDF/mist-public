@@ -105,6 +105,12 @@ struct CommandDispatcher {
             chat.stepMarker(forward: command == .PHI_DRIFTER_NEXT_MARKER)
             return true
         case .IDC_RELOAD, .IDC_RELOAD_BYPASSING_CACHE:
+            // The multi-selection menu's Reload Tabs, which shows this shortcut.
+            let state = windowController.browserState
+            if state.multiSelection.isActive {
+                state.reloadMultiSelectedTabs(bypassingCache: command == .IDC_RELOAD_BYPASSING_CACHE)
+                return true
+            }
             if case let .app(page) = nativePage(in: windowController) { return page.performPageCommand(command) }
             return false
         case .IDC_CONTENT_CONTEXT_UNDO, .IDC_CONTENT_CONTEXT_REDO:

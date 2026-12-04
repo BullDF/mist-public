@@ -31,6 +31,10 @@ protocol MailPageDataSource: AnyObject {
     func snapshot() async throws -> MailPageSnapshot
     func summary(_ id: UUID) async throws -> MailMessageSummary
     func messages(in scope: MailMessageScope, before: MailMessageCursor?, limit: Int) async throws -> [MailMessageSummary]
+    func conversation(containing id: UUID, scope: [UUID]) async throws -> [MailMessageSummary]
+    func conversationSizes(_ keys: [MailConversationKey], scope: [UUID]) async throws -> [MailConversationKey: Int]
+    func conversationMessages(_ key: MailConversationKey, in scope: [UUID]) async throws -> [MailMessageSummary]
+    func loadConversation(containing id: UUID) async throws -> Bool
     func search(_ query: String, in mailboxIDs: [UUID]) async throws -> [MailMessageSummary]
     func searchServer(_ query: String, mailbox: UUID) async throws
     func markAllRead(_ mailboxIDs: [UUID]) async throws -> [UUID]
@@ -75,6 +79,18 @@ final class EngineMailPageDataSource: MailPageDataSource {
         try await requireEngine().messages(in: scope, before: before, limit: limit)
     }
     func detail(_ id: UUID) async throws -> MailMessageDetail { try await requireEngine().messageDetail(id) }
+    func conversation(containing id: UUID, scope: [UUID]) async throws -> [MailMessageSummary] {
+        try await requireEngine().conversation(containing: id, scope: scope)
+    }
+    func conversationSizes(_ keys: [MailConversationKey], scope: [UUID]) async throws -> [MailConversationKey: Int] {
+        try await requireEngine().conversationSizes(keys, scope: scope)
+    }
+    func conversationMessages(_ key: MailConversationKey, in scope: [UUID]) async throws -> [MailMessageSummary] {
+        try await requireEngine().conversationMessages(key, in: scope)
+    }
+    func loadConversation(containing id: UUID) async throws -> Bool {
+        try await requireEngine().loadConversation(containing: id)
+    }
     func search(_ query: String, in mailboxIDs: [UUID]) async throws -> [MailMessageSummary] {
         try await requireEngine().search(query, scope: .mailboxes(mailboxIDs), limit: 200)
     }

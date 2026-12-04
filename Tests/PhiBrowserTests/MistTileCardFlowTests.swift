@@ -47,24 +47,53 @@ final class MistTileCardFlowTests: XCTestCase {
         XCTAssertEqual(result.placements.last?.frame.origin, CGPoint(x: 0, y: top + lineHeight * 2))
     }
 
-    func testLongWordBreaksBetweenCharactersAndTheNextWordFollowsIt() {
+    func testLongWordFillsTheLineBetweenCharactersAndTheNextWordFollowsIt() {
         let longWord = (0..<40).map { token(width: 10, paragraph: 1, glued: $0 > 0) }
         let tokens = [token(width: 100, paragraph: 0), token(width: 40, paragraph: 1)] + longWord + [token(width: 30, paragraph: 1)]
-        let result = MistTileCardFlow.layout(tokens, fullWidth: fullWidth, narrowWidth: narrowWidth,
-                                             trailing: trailing, capHeight: capHeight, top: capHeight - baseline,
-                                             lineSpacing: lineSpacing) { _, _ in
-            XCTFail("A long word's characters keep their intrinsic size")
-            return self.metrics(width: 0)
-        }
-        XCTAssertEqual(result.lines.map(\.frame.width), [100, 40, 320, 110],
-                       "The long word starts a full-width line under the control and the next word follows its last character")
+        let result = layout(tokens)
+        XCTAssertEqual(result.lines.map(\.frame.width), [100, 150, 320],
+                       "The long word fills the line beside the control and the next word follows its last character")
         XCTAssertEqual(result.placements.count, tokens.count)
-        XCTAssertEqual(result.placements.last?.frame.minX, 80)
+        XCTAssertEqual(result.placements.last?.frame.minX, 290)
         XCTAssertEqual(result.placements.last?.frame.minY ?? 0, result.lines.last?.frame.minY ?? -1, accuracy: 0.001)
     }
 
-    private func token(width: CGFloat, paragraph: Int, glued: Bool = false) -> MistTileCardFlow.Token {
-        .init(paragraph: paragraph, glued: glued, metrics: metrics(width: width))
+    func testLongWordBreaksAfterItsLastSeparatorThatFits() {
+        let separators: Set = [4, 9, 19]
+        let path = (0..<30).map { token(width: 10, paragraph: 1, glued: $0 > 0, breaksAfter: separators.contains($0)) }
+        let tokens = [token(width: 100, paragraph: 0), token(width: 30, paragraph: 1)] + path
+        XCTAssertEqual(layout(tokens).lines.map(\.frame.width), [100, 130, 200],
+                       "Twelve characters fit beside the control; the line ends after the separator at the tenth")
+    }
+
+    func testLongWordStartsANewLineWhenNoCharacterFits() {
+        let longWord = (0..<20).map { token(width: 10, paragraph: 1, glued: $0 > 0) }
+        let tokens = [token(width: 100, paragraph: 0), token(width: 145, paragraph: 1)] + longWord
+        XCTAssertEqual(layout(tokens).lines.map(\.frame.width), [100, 145, 200])
+    }
+
+    func testPreferredBreaksFollowSeparatorsInsideTheWord() {
+        func breaks(_ word: String) -> [Int] {
+            let characters = Array(word)
+            return characters.indices.filter { LongWordBreaks.breaksAfter(characters, at: $0) }
+        }
+        XCTAssertEqual(breaks("~/Dev/web-next/.worktrees"), [1, 5, 9, 14])
+        XCTAssertEqual(breaks("--long-flag=value"), [6, 11])
+        XCTAssertEqual(breaks("https://x.com/a"), [7, 13])
+        XCTAssertEqual(breaks("/usr/bin/"), [4])
+    }
+
+    private func layout(_ tokens: [MistTileCardFlow.Token]) -> MistTileCardFlow.Result {
+        MistTileCardFlow.layout(tokens, fullWidth: fullWidth, narrowWidth: narrowWidth,
+                                trailing: trailing, capHeight: capHeight, top: capHeight - baseline,
+                                lineSpacing: lineSpacing) { _, _ in
+            XCTFail("A long word's characters keep their intrinsic size")
+            return self.metrics(width: 0)
+        }
+    }
+
+    private func token(width: CGFloat, paragraph: Int, glued: Bool = false, breaksAfter: Bool = false) -> MistTileCardFlow.Token {
+        .init(paragraph: paragraph, glued: glued, breaksAfter: breaksAfter, metrics: metrics(width: width))
     }
 
     private func metrics(width: CGFloat) -> MistTileCardFlow.Metrics {

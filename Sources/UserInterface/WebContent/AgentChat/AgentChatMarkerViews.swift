@@ -270,13 +270,12 @@ struct AgentChatMarkerListButton: View, Equatable {
     @State private var anchor = Anchor()
     static func == (lhs: Self, rhs: Self) -> Bool { lhs.markers == rhs.markers }
 
+    /// Callers add it only while there are markers: an empty `EquatableView` still takes a slot in a stack's spacing.
     var body: some View {
-        if !markers.isEmpty {
-            Button(action: show) { Image(systemName: "bookmark") }
-                .buttonStyle(.mistIcon).customTooltip(AgentChatStrings.markerList).accessibilityLabel(AgentChatStrings.markerList)
-                .background(HeaderControlAnchorView { anchor.view = $0 })
-                .accessibilityIdentifier("agentChat.markerList")
-        }
+        Button(action: show) { Image(systemName: "bookmark") }
+            .buttonStyle(.mistIcon).customTooltip(AgentChatStrings.markerList).accessibilityLabel(AgentChatStrings.markerList)
+            .background(HeaderControlAnchorView { anchor.view = $0 })
+            .accessibilityIdentifier("agentChat.markerList")
     }
     private func show() {
         if let view = anchor.view { AgentChatMarkerListPopover.show(conversation: conversation, anchor: view, jump: jump) }

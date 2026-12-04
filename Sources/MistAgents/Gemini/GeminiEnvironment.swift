@@ -47,8 +47,6 @@ enum GeminiEnvironment {
             "GEMINI_CLI_TRUST_WORKSPACE": "true",
             // The CLI's bootstrap supervisor would otherwise sit between Mist and ACP.
             "GEMINI_CLI_NO_RELAUNCH": "true",
-            // System settings win over workspace settings. Use the per-chat file at both scopes.
-            "GEMINI_CLI_SYSTEM_SETTINGS_PATH": cliHome.appendingPathComponent(".gemini/settings.json").path,
         ]) { _, value in value }
     }
 }

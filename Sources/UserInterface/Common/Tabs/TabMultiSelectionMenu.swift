@@ -17,6 +17,14 @@ enum TabMultiSelectionMenu {
         let context = browserState.multiSelectionContext
         var items: [NSMenuItem] = []
 
+        let reloadItem = NSMenuItem(
+            title: NSLocalizedString("common.tabMultiSelectionContextMenu.reloadTabsAction", value: "Reload Tabs",
+                comment: "Tab multi-selection context menu - reload all selected tabs"),
+            action: #selector(TabMultiSelectionMenuController.reloadSelected),
+            keyEquivalent: "")
+        applyShortcut(.IDC_RELOAD, to: reloadItem)
+        items.append(reloadItem)
+
         let duplicateItem = NSMenuItem(
             title: NSLocalizedString("common.tabMultiSelectionContextMenu.duplicateTabsAction", value: "Duplicate Tabs",
                 comment: "Tab multi-selection context menu - duplicate all selected tabs"),
@@ -246,6 +254,7 @@ final class TabMultiSelectionMenuController: NSObject {
     private weak var browserState: BrowserState?
     init(browserState: BrowserState) { self.browserState = browserState }
 
+    @objc func reloadSelected() { browserState?.reloadMultiSelectedTabs() }
     @objc func duplicateSelected() { browserState?.duplicateMultiSelectedTabs() }
     @objc func copyLinks() { browserState?.copyLinksOfMultiSelectedTabs() }
     @objc func openSelectedAsSplit() { browserState?.openMultiSelectedTabsAsSplit() }
@@ -283,6 +292,10 @@ final class TabMultiSelectionMenuController: NSObject {
                 return false
             }
             return !browserState.multiSelectionTargets(forAddingToGroup: token).isEmpty
+        }
+
+        if menuItem.action == #selector(reloadSelected) {
+            return browserState.hasLiveMultiSelectedTabs
         }
 
         if menuItem.action == #selector(openSelectedAsSplit) {

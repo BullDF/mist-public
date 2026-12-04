@@ -2129,7 +2129,7 @@ final class BrowserStateMultiSelectionTests: XCTestCase {
 
         item.makeContextMenu(on: menu)
 
-        XCTAssertEqual(menu.items.first?.title, "Duplicate Tabs")
+        XCTAssertEqual(menu.items.prefix(2).map(\.title), ["Reload Tabs", "Duplicate Tabs"])
         XCTAssertFalse(menu.items.contains { $0.title == "Duplicate Split" })
     }
 

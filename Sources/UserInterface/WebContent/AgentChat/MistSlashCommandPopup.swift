@@ -1,13 +1,85 @@
 import AppKit
+import Combine
+
+/// Views for just the rows a popup's list shows, reused as it scrolls and as its rows change: building a row per
+/// match made opening a long list stall.
+@MainActor
+private final class MistVisibleRowPool<Row: NSView> {
+    private let document: NSView
+    private let rowHeight: CGFloat
+    private let make: () -> Row
+    private var spare: [Row] = []
+    private(set) var shown: [Int: Row] = [:]
+    var ordered: [Row] { shown.keys.sorted().compactMap { shown[$0] } }
+
+    init(document: NSView, rowHeight: CGFloat, make: @escaping () -> Row) {
+        self.document = document
+        self.rowHeight = rowHeight
+        self.make = make
+    }
+
+    /// The rows intersecting the clip view's bounds plus one spare. Before the list has a size, the rows its
+    /// `listHeight` will show.
+    func visibleRange(count: Int, in clip: NSClipView, fallbackHeight: CGFloat) -> Range<Int> {
+        let bounds = clip.bounds
+        let height = bounds.height > 0 ? bounds.height : fallbackHeight
+        let first = max(0, Int(floor(bounds.minY / rowHeight)))
+        let end = min(count, Int(ceil((bounds.minY + height) / rowHeight)) + 1)
+        return first < end ? first..<end : 0..<0
+    }
+
+    /// Shows a row for each index in `range`. Rows already showing their index are configured again only on `reload`.
+    func show(_ range: Range<Int>, width: CGFloat, reload: Bool, configure: (Row, Int) -> Void) {
+        for (index, row) in shown where !range.contains(index) {
+            shown[index] = nil
+            row.removeFromSuperview()
+            spare.append(row)
+        }
+        for index in range {
+            let row: Row
+            if let existing = shown[index] {
+                row = existing
+                if reload { configure(row, index) }
+            } else {
+                row = spare.popLast() ?? make()
+                configure(row, index)
+                shown[index] = row
+                document.addSubview(row)
+            }
+            row.frame = NSRect(x: 0, y: CGFloat(index) * rowHeight, width: width, height: rowHeight)
+        }
+    }
+
+    /// Scrolls the least distance that shows row `index`, setting the origin outright: with `scrollToVisible`,
+    /// arrow keys pressed faster than the list scrolled overshot the selection in the running app.
+    func reveal(_ index: Int, in scrollView: NSScrollView) {
+        let clip = scrollView.contentView
+        let visible = clip.bounds
+        guard visible.height > 0 else { return }
+        let top = CGFloat(index) * rowHeight
+        let y: CGFloat
+        if top < visible.minY {
+            y = top
+        } else if top + rowHeight > visible.maxY {
+            y = top + rowHeight - visible.height
+        } else {
+            return
+        }
+        clip.setBoundsOrigin(NSPoint(x: visible.minX, y: min(max(0, y), max(0, document.frame.height - visible.height))))
+        scrollView.reflectScrolledClipView(clip)
+    }
+}
 
 final class MistTabMentionPopup: NSView {
     private let scroll = NSScrollView()
     private let document = MistSlashCommandDocument()
-    private var rows: [MistTabMentionRow] = []
+    private lazy var pool = MistVisibleRowPool<MistTabMentionRow>(document: document, rowHeight: 44) { [unowned self] in self.makeRow() }
+    private var scrollSubscription: AnyCancellable?
     private(set) var matches: [AgentTabMention] = []
     private(set) var currentTabId: Int?
     private var selectedIndex = 0
     private var initialMouseLocation = NSEvent.mouseLocation
+    private var icon: (AgentTabMention) -> NSImage? = { _ in nil }
     var onComplete: ((AgentTabMention) -> Void)?
     var onHeightChange: (() -> Void)?
     var listHeight: CGFloat { CGFloat(min(6, matches.count)) * 44 }
@@ -22,36 +94,26 @@ final class MistTabMentionPopup: NSView {
         scroll.autohidesScrollers = true
         scroll.scrollerStyle = .overlay
         scroll.documentView = document
+        scroll.contentView.postsBoundsChangedNotifications = true
         addSubview(scroll)
         setAccessibilityRole(.list)
+        scrollSubscription = NotificationCenter.default.publisher(for: NSView.boundsDidChangeNotification, object: scroll.contentView)
+            .sink { [weak self] _ in self?.showVisibleRows(reload: false) }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
-    func update(_ matches: [AgentTabMention], current: AgentTabMention? = nil, icon: (AgentTabMention) -> NSImage? = { _ in nil }) {
+    func update(_ matches: [AgentTabMention], current: AgentTabMention? = nil, icon: @escaping (AgentTabMention) -> NSImage? = { _ in nil }) {
         let matches = current.map { [$0] + matches } ?? matches
         guard self.matches != matches || currentTabId != current?.tabId else { return }
         let oldHeight = listHeight
         self.matches = matches
         currentTabId = current?.tabId
+        self.icon = icon
         selectedIndex = 0
         initialMouseLocation = NSEvent.mouseLocation
-        rows.forEach { $0.removeFromSuperview() }
-        rows = matches.enumerated().map { index, mention in
-            let pinned = !mention.isGroup && mention.tabId == currentTabId
-            let row = MistTabMentionRow(mention: mention, image: icon(mention),
-                                       primaryText: pinned ? AgentChatStrings.currentTab : nil,
-                                       secondaryText: pinned ? mention.title : mention.secondaryLabel(in: matches),
-                                       secondaryLineBreakMode: pinned ? .byTruncatingTail : .byTruncatingMiddle)
-            row.onHover = { [weak self] in
-                guard let self, NSEvent.mouseLocation != self.initialMouseLocation else { return }
-                self.select(index, scroll: false)
-            }
-            row.onClick = { [weak self] in self?.onComplete?(mention) }
-            document.addSubview(row)
-            return row
-        }
-        setAccessibilityChildren(rows)
+        document.frame.size.height = CGFloat(matches.count) * 44
         isHidden = matches.isEmpty
+        showVisibleRows(reload: true)
         needsLayout = true
         select(0)
         if oldHeight != listHeight { onHeightChange?() }
@@ -61,21 +123,43 @@ final class MistTabMentionPopup: NSView {
         initialMouseLocation = NSEvent.mouseLocation
         select((selectedIndex + delta + matches.count) % matches.count)
     }
+    private func makeRow() -> MistTabMentionRow {
+        let row = MistTabMentionRow()
+        row.onHover = { [weak self, unowned row] in
+            guard let self, NSEvent.mouseLocation != self.initialMouseLocation else { return }
+            self.select(row.index, scroll: false)
+        }
+        row.onClick = { [weak self, unowned row] in
+            guard let self, self.matches.indices.contains(row.index) else { return }
+            self.onComplete?(self.matches[row.index])
+        }
+        return row
+    }
+    private func configure(_ row: MistTabMentionRow, at index: Int) {
+        let mention = matches[index]
+        let pinned = !mention.isGroup && mention.tabId == currentTabId
+        row.index = index
+        row.configure(mention: mention, image: icon(mention),
+                      primaryText: pinned ? AgentChatStrings.currentTab : nil,
+                      secondaryText: pinned ? mention.title : mention.secondaryLabel(in: matches),
+                      secondaryLineBreakMode: pinned ? .byTruncatingTail : .byTruncatingMiddle)
+    }
+    private func showVisibleRows(reload: Bool) {
+        let range = pool.visibleRange(count: matches.count, in: scroll.contentView, fallbackHeight: listHeight)
+        pool.show(range, width: scroll.contentSize.width, reload: reload) { configure($0, at: $1) }
+        for (index, row) in pool.shown { row.isSelected = index == selectedIndex }
+        setAccessibilityChildren(pool.ordered)
+    }
     private func select(_ index: Int, scroll: Bool = true) {
         selectedIndex = index
-        for (offset, row) in rows.enumerated() { row.isSelected = offset == index }
-        if scroll, rows.indices.contains(index) {
-            layoutSubtreeIfNeeded()
-            document.scrollToVisible(rows[index].frame)
-        }
+        if scroll, matches.indices.contains(index) { pool.reveal(index, in: self.scroll) }
+        showVisibleRows(reload: false)
     }
     override func layout() {
         super.layout()
         scroll.frame = bounds
-        document.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: CGFloat(rows.count) * 44)
-        for (index, row) in rows.enumerated() {
-            row.frame = NSRect(x: 0, y: CGFloat(index) * 44, width: scroll.contentSize.width, height: 44)
-        }
+        document.frame = NSRect(x: 0, y: 0, width: scroll.contentSize.width, height: CGFloat(matches.count) * 44)
+        showVisibleRows(reload: false)
     }
 }
 
@@ -145,33 +229,41 @@ final class MistTabMentionRow: HoverableView {
     private let title = NSTextField.mistLabel(style: .rowHeadline)
     private let host = NSTextField.mistLabel(style: .secondary)
     private var moveArea: NSTrackingArea?
+    /// The list position this row shows while pooled in a popup.
+    var index = 0
     var onHover: (() -> Void)?
     var onClick: (() -> Void)?
     let removeButton = MistIconButton(symbol: "xmark", title: AgentChatStrings.removeMention)
     var onRemove: (() -> Void)? {
         didSet { removeButton.isHidden = onRemove == nil; needsLayout = true }
     }
-    init(mention: AgentTabMention, image: NSImage?, primaryText: String? = nil, secondaryText: String? = nil, secondaryLineBreakMode: NSLineBreakMode = .byTruncatingMiddle) {
+    init() {
         super.init(frame: .zero)
         wantsLayer = true
         backgroundColor = .clear
         hoveredColor = .clear
         layer?.cornerRadius = MistRowStyle.list.radius
         phi.selectedColor = ThemedColor.mistSelectedFill.mapper
-        icon.image = image ?? NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
         icon.imageScaling = .scaleProportionallyDown
-        title.stringValue = primaryText ?? mention.title
-        host.stringValue = secondaryText ?? mention.secondaryText
-        host.lineBreakMode = secondaryLineBreakMode
         [icon, title, host].forEach { addSubview($0) }
         removeButton.onClick = { [weak self] in self?.onRemove?() }
         removeButton.isHidden = true
         addSubview(removeButton)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel(title.stringValue + ". " + host.stringValue)
+    }
+    convenience init(mention: AgentTabMention, image: NSImage?, primaryText: String? = nil, secondaryText: String? = nil, secondaryLineBreakMode: NSLineBreakMode = .byTruncatingMiddle) {
+        self.init()
+        configure(mention: mention, image: image, primaryText: primaryText, secondaryText: secondaryText, secondaryLineBreakMode: secondaryLineBreakMode)
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+    func configure(mention: AgentTabMention, image: NSImage?, primaryText: String? = nil, secondaryText: String? = nil, secondaryLineBreakMode: NSLineBreakMode = .byTruncatingMiddle) {
+        icon.image = image ?? NSImage(systemSymbolName: "globe", accessibilityDescription: nil)
+        title.stringValue = primaryText ?? mention.title
+        host.stringValue = secondaryText ?? mention.secondaryText
+        host.lineBreakMode = secondaryLineBreakMode
+        setAccessibilityLabel(title.stringValue + ". " + host.stringValue)
+    }
     override func layout() {
         super.layout()
         icon.frame = NSRect(x: 10, y: 14, width: 16, height: 16)
@@ -202,11 +294,15 @@ final class MistSlashCommandPopup: NSView {
     static let rowHeight: CGFloat = 44
     private let scrollView = NSScrollView()
     private let document = MistSlashCommandDocument()
-    private var rows: [MistSlashCommandRow] = []
+    private lazy var pool = MistVisibleRowPool<MistSlashCommandRow>(document: document, rowHeight: Self.rowHeight) { [unowned self] in self.makeRow() }
+    private var scrollSubscription: AnyCancellable?
     private(set) var matches: [ClaudeCodeSlashMatch] = []
     private(set) var selectedIndex = 0
     var mouseLocation: () -> NSPoint = { NSEvent.mouseLocation }
     private var initialMouseLocation: NSPoint?
+    /// The widest name among all matches, shown or not, so the column holds still while the list scrolls.
+    private var widestName: CGFloat = 0
+    private var nameWidths: [String: CGFloat] = [:]
     var onComplete: ((ClaudeCodeSlashCommand) -> Void)?
     var onHeightChange: (() -> Void)?
     var listHeight: CGFloat { CGFloat(min(6, matches.count)) * Self.rowHeight }
@@ -223,10 +319,13 @@ final class MistSlashCommandPopup: NSView {
         scrollView.autohidesScrollers = true
         scrollView.scrollerStyle = .overlay
         scrollView.documentView = document
+        scrollView.contentView.postsBoundsChangedNotifications = true
         addSubview(scrollView)
         setAccessibilityElement(true)
         setAccessibilityRole(.list)
         setAccessibilityLabel(NSLocalizedString("browser.claudeCode.slashCommands", value: "Commands and skills", comment: "Claude Code composer - Accessibility label for the slash command suggestion list"))
+        scrollSubscription = NotificationCenter.default.publisher(for: NSView.boundsDidChangeNotification, object: scrollView.contentView)
+            .sink { [weak self] _ in self?.showVisibleRows(reload: false) }
     }
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
 
@@ -236,20 +335,11 @@ final class MistSlashCommandPopup: NSView {
         initialMouseLocation = mouseLocation()
         self.matches = matches
         selectedIndex = 0
-        rows.forEach { $0.removeFromSuperview() }
-        rows = matches.enumerated().map { index, match in
-            let row = MistSlashCommandRow(match: match)
-            row.onHover = { [weak self] in
-                guard let self, self.mouseLocation() != self.initialMouseLocation,
-                      self.selectedIndex != index else { return }
-                self.select(index, scroll: false)
-            }
-            row.onClick = { [weak self] in self?.onComplete?(match.command) }
-            document.addSubview(row)
-            return row
-        }
-        setAccessibilityChildren(rows)
+        if nameWidths.count > 4096 { nameWidths.removeAll() }
+        widestName = matches.map(nameWidth).max() ?? 0
+        document.frame.size.height = CGFloat(matches.count) * Self.rowHeight
         isHidden = matches.isEmpty
+        showVisibleRows(reload: true)
         needsLayout = true
         select(0)
         if oldHeight != listHeight { onHeightChange?() }
@@ -261,25 +351,51 @@ final class MistSlashCommandPopup: NSView {
         select((selectedIndex + delta + matches.count) % matches.count)
     }
 
+    private func nameWidth(_ match: ClaudeCodeSlashMatch) -> CGFloat {
+        let key = match.command.name + "\u{0}" + match.matchedCharacters.map(String.init).joined(separator: ",") + "\u{0}" + match.command.argumentHint
+        if let width = nameWidths[key] { return width }
+        let width = MistSlashCommandRow.nameWidth(for: match)
+        nameWidths[key] = width
+        return width
+    }
+
+    private func makeRow() -> MistSlashCommandRow {
+        let row = MistSlashCommandRow()
+        row.onHover = { [weak self, unowned row] in
+            guard let self, self.mouseLocation() != self.initialMouseLocation,
+                  self.selectedIndex != row.index else { return }
+            self.select(row.index, scroll: false)
+        }
+        row.onClick = { [weak self, unowned row] in
+            guard let self, self.matches.indices.contains(row.index) else { return }
+            self.onComplete?(self.matches[row.index].command)
+        }
+        return row
+    }
+
+    private func showVisibleRows(reload: Bool) {
+        let width = scrollView.contentSize.width
+        let column = min(width * 0.5, widestName)
+        let range = pool.visibleRange(count: matches.count, in: scrollView.contentView, fallbackHeight: listHeight)
+        pool.show(range, width: width, reload: reload) { row, index in row.configure(matches[index], index: index) }
+        for (index, row) in pool.shown {
+            row.nameColumnWidth = column
+            row.isSelected = index == selectedIndex
+        }
+        setAccessibilityChildren(pool.ordered)
+    }
+
     private func select(_ index: Int, scroll: Bool = true) {
         selectedIndex = index
-        for (offset, row) in rows.enumerated() { row.isSelected = offset == index }
-        if scroll, rows.indices.contains(index) {
-            layoutSubtreeIfNeeded()
-            document.scrollToVisible(rows[index].frame)
-        }
+        if scroll, matches.indices.contains(index) { pool.reveal(index, in: scrollView) }
+        showVisibleRows(reload: false)
     }
 
     override func layout() {
         super.layout()
         scrollView.frame = bounds
-        let width = scrollView.contentSize.width
-        document.frame = NSRect(x: 0, y: 0, width: width, height: CGFloat(rows.count) * Self.rowHeight)
-        let nameWidth = min(width * 0.5, rows.map(\.nameWidth).max() ?? 0)
-        for (index, row) in rows.enumerated() {
-            row.nameColumnWidth = nameWidth
-            row.frame = NSRect(x: 0, y: CGFloat(index) * Self.rowHeight, width: width, height: Self.rowHeight)
-        }
+        document.frame = NSRect(x: 0, y: 0, width: scrollView.contentSize.width, height: CGFloat(matches.count) * Self.rowHeight)
+        showVisibleRows(reload: false)
     }
 }
 
@@ -289,57 +405,86 @@ private final class MistSlashCommandDocument: NSView {
 
 /// A command as a kit list row: its name in monospace, like code, beside its description.
 private final class MistSlashCommandRow: HoverableView {
+    private static let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+    private static let boldFont = NSFont.monospacedSystemFont(ofSize: 13, weight: .bold)
+    /// Measures hints off screen, so the popup sizes the name column from every match without a row per match.
+    private static let measuringHint: NSTextField = {
+        let label = NSTextField(labelWithString: "")
+        label.font = font
+        return label
+    }()
     private let nameLabel = NSTextField(labelWithString: "")
     private let descriptionLabel = NSTextField.mistWrappingLabel(style: .secondary)
+    private let hintLabel = NSTextField(labelWithString: "")
     private var mouseMoveArea: NSTrackingArea?
-    var nameColumnWidth: CGFloat = 0 { didSet { needsLayout = true } }
+    /// The list position this row shows while pooled.
+    var index = 0
+    var nameColumnWidth: CGFloat = 0 { didSet { if nameColumnWidth != oldValue { needsLayout = true } } }
     /// The drawn name plus the text cell's 2 pt padding on each side; the label's intrinsic width comes out short.
     private var nameTextWidth: CGFloat { ceil(nameLabel.attributedStringValue.size().width) + 4 }
-    var nameWidth: CGFloat { nameTextWidth + hintLabel.intrinsicContentSize.width }
     var onHover: (() -> Void)?
     var onClick: (() -> Void)?
 
-    init(match: ClaudeCodeSlashMatch) {
-        super.init(frame: .zero)
-        wantsLayer = true
-        backgroundColor = .clear
-        hoveredColor = .clear
-        layer?.cornerRadius = MistRowStyle.list.radius
-        phi.selectedColor = ThemedColor.mistSelectedFill.mapper
+    /// `/name` with the matched characters bold. An attributed value's own paragraph style overrides the label's
+    /// line break mode; without one it word-wraps.
+    private static func attributedName(for match: ClaudeCodeSlashMatch) -> NSAttributedString {
         let command = match.command
-        let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
-        nameLabel.font = font
-        nameLabel.phi.setTextColor(.textPrimary)
-        // An attributed value's own paragraph style overrides the label's line break mode; without one it word-wraps.
         let style = NSMutableParagraphStyle()
         style.lineBreakMode = .byTruncatingTail
         let name = NSMutableAttributedString(string: "/" + command.name, attributes: [.font: font, .paragraphStyle: style])
         for offset in match.matchedCharacters {
             let start = command.name.index(command.name.startIndex, offsetBy: offset)
             let range = NSRange(start..<command.name.index(after: start), in: command.name)
-            name.addAttribute(.font, value: NSFont.monospacedSystemFont(ofSize: 13, weight: .bold),
-                              range: NSRange(location: range.location + 1, length: range.length))
+            name.addAttribute(.font, value: boldFont, range: NSRange(location: range.location + 1, length: range.length))
         }
-        nameLabel.attributedStringValue = name
-        descriptionLabel.stringValue = command.displayDescription
+        return name
+    }
+
+    private static func hint(for command: ClaudeCodeSlashCommand) -> String {
+        command.argumentHint.isEmpty ? "" : " " + command.argumentHint
+    }
+
+    /// The name column width this match needs: its drawn name and hint, as `layout` places them.
+    static func nameWidth(for match: ClaudeCodeSlashMatch) -> CGFloat {
+        measuringHint.stringValue = hint(for: match.command)
+        return ceil(attributedName(for: match).size().width) + 4 + measuringHint.intrinsicContentSize.width
+    }
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        backgroundColor = .clear
+        hoveredColor = .clear
+        layer?.cornerRadius = MistRowStyle.list.radius
+        phi.selectedColor = ThemedColor.mistSelectedFill.mapper
+        nameLabel.font = Self.font
+        nameLabel.phi.setTextColor(.textPrimary)
+        nameLabel.lineBreakMode = .byTruncatingTail
         descriptionLabel.maximumNumberOfLines = 2
         descriptionLabel.lineBreakMode = .byWordWrapping
         descriptionLabel.cell?.truncatesLastVisibleLine = true
-        nameLabel.lineBreakMode = .byTruncatingTail
         addSubview(nameLabel)
         addSubview(descriptionLabel)
         // Keep the hint separately themed while the command's matched characters stay bold.
-        hintLabel.stringValue = command.argumentHint.isEmpty ? "" : " " + command.argumentHint
-        hintLabel.font = font
+        hintLabel.font = Self.font
         hintLabel.phi.setTextColor(.textSecondary)
         hintLabel.lineBreakMode = .byTruncatingTail
         addSubview(hintLabel)
         setAccessibilityElement(true)
         setAccessibilityRole(.button)
-        setAccessibilityLabel("/" + command.name + ". " + command.displayDescription)
     }
-    private let hintLabel = NSTextField(labelWithString: "")
     required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    func configure(_ match: ClaudeCodeSlashMatch, index: Int) {
+        self.index = index
+        let command = match.command
+        nameLabel.attributedStringValue = Self.attributedName(for: match)
+        let description = command.displayDescription
+        descriptionLabel.stringValue = description
+        hintLabel.stringValue = Self.hint(for: command)
+        setAccessibilityLabel("/" + command.name + ". " + description)
+        needsLayout = true
+    }
 
     override func layout() {
         super.layout()

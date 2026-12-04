@@ -51,6 +51,10 @@ enum GeminiProtocol {
             "ide": ["enabled": false],
             "advanced": ["ignoreLocalEnv": true],
             "context": ["includeDirectoryTree": false, "loadMemoryFromIncludeDirectories": false],
+            // No compression before the context is full, and no masking of older tool outputs. Gemini still
+            // collapses older tool outputs once history passes 256 KB, which no setting reaches (0.71).
+            "model": ["compressionThreshold": 1],
+            "contextManagement": ["tools": ["outputMasking": ["protectionThresholdTokens": Int(Int32.max)]]],
             "experimental": ["enableAgents": false, "autoMemory": false, "taskTracker": false,
                              "gemmaModelRouter": ["enabled": false], "modelSteering": false, "directWebFetch": true],
             "modelConfigs": ["customAliases": aliases],

@@ -29,4 +29,27 @@ for undeclared in ["<meta name=\"color-scheme\" content=\"light\"><p>dark</p>", 
 }
 check(MailBodyPreparation.prepare(html: "<p>x</p>", text: nil, messageID: id, gutter: 20 / 0.75).html.contains("--mist-gutter:26.667px;"), "zoomed gutter in CSS pixels")
 check(MailBodyPreparation.cssPixels(40) == "40px" && MailBodyPreparation.cssPixels(12.5) == "12.5px", "CSS pixel formatting")
+func plainHTML(_ text: String) -> String {
+    MailBodyPreparation.prepare(html: nil, text: text, messageID: id).html
+}
+let quote = "<div class=\"mist-quote\">"
+check(plainHTML("New text\n> Older text\n> More").contains("New text" + quote + "&gt; Older text\n&gt; More"), "angle quotes start at first quoted line")
+let attribution = plainHTML("New text\r\n\r\nOn Tuesday, Example Sender wrote:\r\n\r\n> Older text")
+check(attribution.contains(quote + "On Tuesday, Example Sender wrote:\n\n&gt; Older text"), "preceding non-blank attribution joins quote")
+for separator in ["-----Original Message-----", "-------- Original message --------"] {
+    check(plainHTML("New text\n\(separator)\nEarlier text").contains(quote + separator + "\nEarlier text"), "original message separator")
+}
+for header in ["Sent: Monday", "Date: Monday"] {
+    check(plainHTML("New text\nFrom: Example Sender\n\nTo: Ada\nSubject: Example\n\(header)\nEarlier text")
+        .contains(quote + "From: Example Sender"), "From header with \(header) four lines below")
+}
+check(!plainHTML("New text\nFrom: city center to home\nWe'll arrive by 8.").contains(quote), "ordinary From line")
+check(!plainHTML("New text\nFrom: city center\n1\n2\n3\n4\nDate: Monday").contains(quote), "faraway Date line")
+check(!plainHTML("New text > older text").contains(quote), "greater-than sign mid-line")
+check(plainHTML("> All quoted").contains(quote + "&gt; All quoted"), "quote at start remains detectable")
+check(prepared.html.contains(MailBodyPreparation.quoteVisibility), "quote CSS is present for HTML")
+for subject in ["Fwd: Notes", "fw：Notes", "TR: Notes", "WG： Notizen", "RV: Notas", "I: Note", "转发：会议", "轉寄: 會議"] {
+    check(!MailBodyPreparation.canHideQuotes(subject: subject), "forward quotes remain visible")
+}
+check(MailBodyPreparation.canHideQuotes(subject: "Re: Fwd: Notes"), "reply keeps the original subject's prefix")
 print("Mail body checks passed")

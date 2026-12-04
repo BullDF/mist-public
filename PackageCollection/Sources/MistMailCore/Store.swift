@@ -11,11 +11,20 @@ struct StoredMessage: Codable, Equatable {
     var attachments: [MailAttachment] = []
     var inlineFiles: [String: URL] = [:]
     var hidden = false
+    /// Set by the store when it saves the message (`MailStore.resolveThreadKey`).
+    var resolvedThreadKey: String?
+    var threadKey: String { resolvedThreadKey ?? MailThreading.key(for: remote, id: id) }
+    /// The normalized Message-ID, which other messages name in In-Reply-To and References.
+    var messageKey: String? { remote.messageID.map(MailThreading.normalize).flatMap { $0.isEmpty ? nil : $0 } }
+    /// The normalized Message-IDs this message names in In-Reply-To and References.
+    var threadLinks: [String] {
+        Array(Set(([remote.inReplyTo] + remote.references).compactMap { $0.map(MailThreading.normalize) }.filter { !$0.isEmpty && $0 != messageKey }))
+    }
     var summary: MailMessageSummary {
         .init(id: id, accountID: accountID, mailboxID: mailboxID, sender: remote.from, recipients: remote.to, subject: remote.subject,
               snippet: String(text.replacingOccurrences(of: "\\s+", with: " ", options: .regularExpression).prefix(200)), date: remote.date,
               flags: remote.flags, hasAttachments: remote.parts.contains { $0.isAttachment }, uid: remote.uid,
-              gmailMessageID: remote.gmailMessageID)
+              gmailMessageID: remote.gmailMessageID, threadKey: threadKey)
     }
     var detail: MailMessageDetail {
         .init(summary: summary, headers: remote, plainText: html == nil ? plainText : plainPart, html: html, attachments: attachments, inlineFiles: inlineFiles)
@@ -85,7 +94,7 @@ final class MailStore {
         try FileManager.default.createDirectory(at: base, withIntermediateDirectories: true)
         db = try MailSQLite(url: base.appendingPathComponent("mail.sqlite"))
         let version = try db.rows("PRAGMA user_version").first?["user_version"]?.int ?? 0
-        guard version <= 2 else { throw MailError.storage("Mail database is newer than this engine") }
+        guard version <= 4 else { throw MailError.storage("Mail database is newer than this engine") }
         if version == 0 {
             try db.transaction {
                 try db.execute("CREATE TABLE accounts (id TEXT PRIMARY KEY, payload BLOB NOT NULL)")
@@ -122,6 +131,40 @@ final class MailStore {
                 try db.execute("PRAGMA user_version=2")
             }
         }
+        if version < 3 {
+            try db.transaction {
+                try db.execute("ALTER TABLE messages ADD COLUMN thread_key TEXT")
+                let messages: [StoredMessage] = try decodeRows("SELECT payload FROM messages")
+                for message in messages {
+                    try db.execute("UPDATE messages SET thread_key=? WHERE id=?", [.text(message.threadKey), .text(message.id.uuidString)])
+                }
+                try db.execute("CREATE INDEX messages_thread ON messages(account_id,thread_key)")
+                try db.execute("PRAGMA user_version=3")
+            }
+        }
+        if version < 4 {
+            try db.transaction {
+                try db.execute("ALTER TABLE messages ADD COLUMN message_key TEXT")
+                try db.execute("CREATE INDEX messages_message_key ON messages(account_id,message_key)")
+                try db.execute("CREATE TABLE thread_links (message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, account_id TEXT NOT NULL, link TEXT NOT NULL)")
+                try db.execute("CREATE INDEX thread_links_link ON thread_links(account_id,link)")
+                try db.execute("CREATE INDEX thread_links_message ON thread_links(message_id)")
+                // Version 3 keyed each message by its own headers, which split a thread at every reply that names only
+                // its parent. Replay every message, oldest first, through the resolver new mail goes through.
+                try db.execute("UPDATE messages SET thread_key=NULL")
+                let messages: [StoredMessage] = try decodeRows("SELECT payload FROM messages ORDER BY date,id")
+                for message in messages {
+                    try db.execute("UPDATE messages SET message_key=? WHERE id=?", [message.messageKey.map(SQLValue.text) ?? .null, .text(message.id.uuidString)])
+                    try saveThreadLinks(message)
+                }
+                for var message in messages {
+                    message.resolvedThreadKey = try resolveThreadKey(message)
+                    try db.execute("UPDATE messages SET thread_key=?,payload=? WHERE id=?",
+                                   [.text(message.threadKey), .blob(try encoder.encode(message)), .text(message.id.uuidString)])
+                }
+                try db.execute("PRAGMA user_version=4")
+            }
+        }
         for directory in ["Attachments", "DraftAttachments"] {
             try FileManager.default.createDirectory(at: base.appendingPathComponent(directory), withIntermediateDirectories: true)
         }
@@ -145,10 +188,19 @@ final class MailStore {
         try db.transaction { try saveWithoutTransaction(message) }
     }
     func saveWithoutTransaction(_ message: StoredMessage) throws {
-            try db.execute("INSERT INTO messages VALUES (?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET uid=excluded.uid,date=excluded.date,gm_msgid=excluded.gm_msgid,message_id=excluded.message_id,hidden=excluded.hidden,seen=excluded.seen,payload=excluded.payload", [
+            var message = message
+            message.resolvedThreadKey = try resolveThreadKey(message)
+            try db.execute("""
+                INSERT INTO messages (id,account_id,mailbox_id,uid,date,gm_msgid,message_id,hidden,seen,payload,thread_key,message_key)
+                VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(id) DO UPDATE SET uid=excluded.uid,date=excluded.date,
+                gm_msgid=excluded.gm_msgid,message_id=excluded.message_id,hidden=excluded.hidden,seen=excluded.seen,
+                payload=excluded.payload,thread_key=excluded.thread_key,message_key=excluded.message_key
+                """, [
                 .text(message.id.uuidString), .text(message.accountID.uuidString), .text(message.mailboxID.uuidString), .integer(Int64(message.remote.uid)), .real(message.remote.date.timeIntervalSince1970),
                 message.remote.gmailMessageID.map(SQLValue.text) ?? .null, message.remote.messageID.map(SQLValue.text) ?? .null,
-                .integer(message.hidden ? 1 : 0), .integer(message.remote.flags.contains(MailFlags.seen) ? 1 : 0), .blob(try encoder.encode(message))])
+                .integer(message.hidden ? 1 : 0), .integer(message.remote.flags.contains(MailFlags.seen) ? 1 : 0),
+                .blob(try encoder.encode(message)), .text(message.threadKey), message.messageKey.map(SQLValue.text) ?? .null])
+            try saveThreadLinks(message)
             try db.execute("DELETE FROM attachments WHERE message_id=?", [.text(message.id.uuidString)])
             for attachment in message.attachments {
                 try db.execute("INSERT INTO attachments VALUES (?,?)", [.text(attachment.id.uuidString), .text(message.id.uuidString)])
@@ -158,6 +210,14 @@ final class MailStore {
             try db.execute("INSERT INTO message_search VALUES (?,?,?,?)", [.text(message.id.uuidString), .text(message.remote.subject), .text(addresses), .text(message.text)])
     }
     func messages(mailboxID: UUID) throws -> [StoredMessage] { try decodeRows("SELECT payload FROM messages WHERE mailbox_id=? ORDER BY uid", [.text(mailboxID.uuidString)]) }
+    func messages(mailboxID: UUID, uids: Set<UInt32>) throws -> [StoredMessage] {
+        let sorted = uids.sorted()
+        return try stride(from: 0, to: sorted.count, by: 400).flatMap { start -> [StoredMessage] in
+            let batch = sorted[start..<min(start + 400, sorted.count)]
+            return try decodeRows("SELECT payload FROM messages WHERE mailbox_id=? AND uid IN (\(placeholders(batch.count))) ORDER BY uid",
+                                  [.text(mailboxID.uuidString)] + batch.map { .integer(Int64($0)) })
+        }
+    }
     func recentAddressMessages() throws -> [StoredMessage] {
         try decodeRows("SELECT payload FROM messages WHERE hidden=0 ORDER BY date DESC,id DESC LIMIT 5000")
     }
@@ -167,6 +227,55 @@ final class MailStore {
     func matchingGmail(_ id: String, accountID: UUID) throws -> [StoredMessage] {
         try decodeRows("SELECT payload FROM messages WHERE account_id=? AND gm_msgid=?", [.text(accountID.uuidString), .text(id)])
     }
+    func conversationRecords(_ key: MailConversationKey) throws -> [StoredMessage] {
+        try conversationRecords(accountID: key.accountID, keys: [key.threadKey])
+    }
+    func conversationRecords(accountID: UUID, keys: [String]) throws -> [StoredMessage] {
+        guard !keys.isEmpty else { return [] }
+        return try decodeRows("""
+            SELECT payload FROM messages WHERE account_id=? AND thread_key IN (\(placeholders(keys.count)))
+            AND hidden=0 ORDER BY date DESC,id DESC
+            """, [.text(accountID.uuidString)] + keys.map(SQLValue.text))
+    }
+    /// Gmail mail takes Gmail's thread. Other mail joins the conversation of every stored message it names (In-Reply-To,
+    /// References), of stored copies of itself, and of stored mail naming it or a message it names (`thread_links`),
+    /// merging those conversations into the oldest: some clients send In-Reply-To alone, so a key from a message's own
+    /// headers split a thread at every such reply. A message already stored keeps its key; its links merged when it was
+    /// first saved.
+    func resolveThreadKey(_ message: StoredMessage) throws -> String {
+        if let thread = message.remote.gmailThreadID { return "gm:" + thread }
+        if let stored = try db.rows("SELECT thread_key FROM messages WHERE id=?", [.text(message.id.uuidString)]).first?["thread_key"]?.string {
+            return stored
+        }
+        let ids = Array(Set([message.messageKey].compactMap { $0 } + message.threadLinks)).sorted()
+        guard !ids.isEmpty else { return MailThreading.key(for: message.remote, id: message.id) }
+        let account = SQLValue.text(message.accountID.uuidString)
+        let keys = try db.rows("""
+            SELECT thread_key,MIN(date) AS earliest FROM messages WHERE account_id=? AND thread_key IS NOT NULL AND thread_key NOT LIKE 'gm:%'
+            AND (message_key IN (\(placeholders(ids.count)))
+                 OR id IN (SELECT message_id FROM thread_links WHERE account_id=? AND link IN (\(placeholders(ids.count)))))
+            GROUP BY thread_key ORDER BY earliest,thread_key
+            """, [account] + ids.map(SQLValue.text) + [account] + ids.map(SQLValue.text)).compactMap { $0["thread_key"]?.string }
+        guard let target = keys.first else { return MailThreading.key(for: message.remote, id: message.id) }
+        let merged = Array(keys.dropFirst())
+        if !merged.isEmpty {
+            let records: [StoredMessage] = try decodeRows("SELECT payload FROM messages WHERE account_id=? AND thread_key IN (\(placeholders(merged.count)))",
+                                                          [.text(message.accountID.uuidString)] + merged.map(SQLValue.text))
+            for var record in records {
+                record.resolvedThreadKey = target
+                try db.execute("UPDATE messages SET thread_key=?,payload=? WHERE id=?", [.text(target), .blob(try encoder.encode(record)), .text(record.id.uuidString)])
+            }
+        }
+        return target
+    }
+    private func saveThreadLinks(_ message: StoredMessage) throws {
+        try db.execute("DELETE FROM thread_links WHERE message_id=?", [.text(message.id.uuidString)])
+        guard message.remote.gmailThreadID == nil else { return }
+        for link in message.threadLinks {
+            try db.execute("INSERT INTO thread_links VALUES (?,?,?)", [.text(message.id.uuidString), .text(message.accountID.uuidString), .text(link)])
+        }
+    }
+    private func placeholders(_ count: Int) -> String { Array(repeating: "?", count: count).joined(separator: ",") }
     func list(scope: MailMessageScope, before: MailMessageCursor?, limit: Int) throws -> [MailMessageSummary] {
         let boxes = try mailboxes()
         let ids: [UUID]
@@ -177,7 +286,7 @@ final class MailStore {
         }
         guard !ids.isEmpty else { return [] }
         var bindings = ids.map { SQLValue.text($0.uuidString) }
-        var sql = "SELECT payload FROM messages WHERE hidden=0 AND mailbox_id IN (\(ids.map { _ in "?" }.joined(separator: ",")))"
+        var sql = "SELECT payload FROM messages WHERE hidden=0 AND mailbox_id IN (\(placeholders(ids.count)))"
         if let before {
             sql += " AND (date < ? OR (date = ? AND id < ?))"
             bindings += [.real(before.date.timeIntervalSince1970), .real(before.date.timeIntervalSince1970), .text(before.id.uuidString)]

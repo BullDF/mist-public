@@ -94,11 +94,12 @@ final class MailMessageCell: NSTableCellView {
         return line(.rowHeadline) + line(.rowSubheadline) + 2 * line(.secondary) + 6 + 24 + 4
     }
     private let date = NSTextField(labelWithString: ""), account = NSTextField(labelWithString: ""), icons = NSStackView()
+    private let count = NSTextField.mistLabel(style: .count)
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         let spacer = NSView(); spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
-        let top = NSStackView(views: [sender, spacer, date, account]); top.spacing = 5
-        for field in [date, account] { field.setContentCompressionResistancePriority(.required, for: .horizontal) }
+        let top = NSStackView(views: [sender, spacer, count, date, account]); top.spacing = 5
+        for field in [count, date, account] { field.setContentCompressionResistancePriority(.required, for: .horizontal) }
         sender.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let middle = NSStackView(views: [subject, icons]); middle.spacing = 4
         let stack = NSStackView(views: [top, middle, snippet]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 3
@@ -123,16 +124,17 @@ final class MailMessageCell: NSTableCellView {
         // A wrapping label measures its height against this width; without it, it stays one line.
         if snippet.preferredMaxLayoutWidth != snippet.frame.width { snippet.preferredMaxLayoutWidth = snippet.frame.width; needsLayout = true }
     }
-    func update(_ message: MailMessageSummary, role: MailboxRole?, accountName: String?) {
-        let isUnread = !message.flags.contains(MailFlags.seen)
+    func update(_ conversation: MailConversation, role: MailboxRole?, accountName: String?) {
+        let message = conversation.latest
         sender.stringValue = MailPresentation.correspondent(message, role: role)
-        date.stringValue = MailPresentation.date(message.date); subject.stringValue = MailPresentation.subject(message.subject); snippet.stringValue = message.snippet
-        unread.isHidden = !isUnread
+        date.stringValue = MailPresentation.date(conversation.date); subject.stringValue = MailPresentation.subject(message.subject); snippet.stringValue = message.snippet
+        unread.isHidden = !conversation.isUnread
+        count.stringValue = conversation.size.formatted(); count.isHidden = conversation.size <= 1
         account.stringValue = accountName ?? ""; account.isHidden = accountName == nil
         icons.arrangedSubviews.forEach { icons.removeArrangedSubview($0); $0.removeFromSuperview() }
         var symbols: [String] = []
-        if message.flags.contains(MailFlags.flagged) { symbols.append("flag.fill") }
-        if message.hasAttachments { symbols.append("paperclip") }
+        if conversation.isFlagged { symbols.append("flag.fill") }
+        if conversation.hasAttachments { symbols.append("paperclip") }
         if message.flags.contains(MailFlags.answered) { symbols.append("arrowshape.turn.up.left") }
         if message.flags.contains(MailFlags.forwarded) { symbols.append("arrowshape.turn.up.right") }
         for symbol in symbols { let image = NSImageView(image: NSImage(systemSymbolName: symbol, accessibilityDescription: nil)!); image.symbolConfiguration = .init(pointSize: 11, weight: .regular); image.phi.setContentTintColor(.textTertiary); image.widthAnchor.constraint(equalToConstant: 12).isActive = true; icons.addArrangedSubview(image) }
@@ -151,24 +153,46 @@ final class MailMenuItem: NSMenuItem {
 
 enum MailMessageMenus {
     @MainActor static func menu(for message: MailMessageSummary, model: MailPageModel) -> NSMenu {
+        menu(latest: message, unread: !message.flags.contains(MailFlags.seen), flagged: message.flags.contains(MailFlags.flagged),
+             model: model, replyTarget: { message }, move: moveMenu(for: message, model: model),
+             perform: { model.perform($0, message: message) })
+    }
+    @MainActor static func menu(for conversation: MailConversation, model: MailPageModel) -> NSMenu {
+        menu(latest: conversation.latest, unread: conversation.isUnread, flagged: conversation.isFlagged,
+             model: model, replyTarget: { await model.replyTarget(for: conversation) }, move: moveMenu(for: conversation, model: model),
+             perform: { model.perform($0, conversation: conversation) })
+    }
+    @MainActor private static func menu(latest: MailMessageSummary, unread: Bool, flagged: Bool, model: MailPageModel,
+                                        replyTarget: @escaping @MainActor () async -> MailMessageSummary, move: NSMenu,
+                                        perform: @escaping (MailPageAction) -> Void) -> NSMenu {
         let menu = NSMenu(); menu.autoenablesItems = false
-        menu.addItem(MailMenuItem(MailStrings.reply) { Task { await model.reply(to: message) } })
-        menu.addItem(MailMenuItem(MailStrings.replyAll) { Task { await model.reply(to: message, all: true) } })
-        menu.addItem(MailMenuItem(MailStrings.forward) { Task { await model.forward(message) } })
+        menu.addItem(MailMenuItem(MailStrings.reply) { Task { await model.reply(to: replyTarget()) } })
+        menu.addItem(MailMenuItem(MailStrings.replyAll) { Task { await model.reply(to: replyTarget(), all: true) } })
+        menu.addItem(MailMenuItem(MailStrings.forward) { Task { await model.forward(replyTarget()) } })
         menu.addItem(.separator())
-        let seen = message.flags.contains(MailFlags.seen), flagged = message.flags.contains(MailFlags.flagged)
-        menu.addItem(MailMenuItem(seen ? MailStrings.markUnread : MailStrings.markRead) { model.perform(.seen(!seen), message: message) })
-        menu.addItem(MailMenuItem(flagged ? MailStrings.unflag : MailStrings.flag) { model.perform(.flagged(!flagged), message: message) })
-        let archive = MailMenuItem(MailStrings.archive) { model.perform(.archive, message: message) }; archive.isEnabled = false; menu.addItem(archive)
-        Task { archive.isEnabled = await model.source.canArchive(message.id) }
-        let move = NSMenuItem(title: MailStrings.move, action: nil, keyEquivalent: ""); move.submenu = moveMenu(for: message, model: model); menu.addItem(move)
-        menu.addItem(MailMenuItem(MailStrings.delete) { model.perform(.delete, message: message) })
+        menu.addItem(MailMenuItem(unread ? MailStrings.markRead : MailStrings.markUnread) { perform(.seen(unread)) })
+        menu.addItem(MailMenuItem(flagged ? MailStrings.unflag : MailStrings.flag) { perform(.flagged(!flagged)) })
+        let archive = MailMenuItem(MailStrings.archive) { perform(.archive) }; archive.isEnabled = false; menu.addItem(archive)
+        Task { archive.isEnabled = await model.source.canArchive(latest.id) }
+        let moveItem = NSMenuItem(title: MailStrings.move, action: nil, keyEquivalent: ""); moveItem.submenu = move; menu.addItem(moveItem)
+        menu.addItem(MailMenuItem(MailStrings.delete) { perform(.delete) })
         return menu
     }
     @MainActor static func moveMenu(for message: MailMessageSummary, model: MailPageModel) -> NSMenu {
+        moveMenu(accountID: message.accountID, excluding: [message.mailboxID], model: model) {
+            model.perform(.move($0), message: message)
+        }
+    }
+    @MainActor static func moveMenu(for conversation: MailConversation, model: MailPageModel) -> NSMenu {
+        moveMenu(accountID: conversation.latest.accountID, excluding: Set(conversation.messages.map(\.mailboxID)), model: model) {
+            model.perform(.move($0), conversation: conversation)
+        }
+    }
+    @MainActor private static func moveMenu(accountID: UUID, excluding sources: Set<UUID>, model: MailPageModel,
+                                            move: @escaping (UUID) -> Void) -> NSMenu {
         let menu = NSMenu(); menu.autoenablesItems = false
-        let boxes = model.state.mailboxes.filter { $0.accountID == message.accountID && $0.id != message.mailboxID && !$0.attributes.contains { $0.lowercased() == "\\noselect" } }
-        for box in boxes.sorted(by: { MailPresentation.mailboxName($0).localizedStandardCompare(MailPresentation.mailboxName($1)) == .orderedAscending }) { menu.addItem(MailMenuItem(MailPresentation.mailboxName(box)) { model.perform(.move(box.id), message: message) }) }
+        let boxes = model.state.mailboxes.filter { $0.accountID == accountID && !sources.contains($0.id) && !$0.attributes.contains { $0.lowercased() == "\\noselect" } }
+        for box in boxes.sorted(by: { MailPresentation.mailboxName($0).localizedStandardCompare(MailPresentation.mailboxName($1)) == .orderedAscending }) { menu.addItem(MailMenuItem(MailPresentation.mailboxName(box)) { move(box.id) }) }
         return menu
     }
 }

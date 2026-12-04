@@ -52,9 +52,11 @@ final class MailUnifiedMailboxTests: XCTestCase {
         model.setSearchQuery("missing")
         await model.reveal(messageID: sent.id)
         XCTAssertEqual(model.mailboxKey, sent.mailboxID.uuidString)
-        XCTAssertEqual(model.selection, sent.id); XCTAssertFalse(model.isSearching)
+        XCTAssertEqual(model.selection, MailConversationKey(sent)); XCTAssertEqual(model.focusedMessageID, sent.id)
+        XCTAssertFalse(model.isSearching)
         await model.reveal(messageID: inbox.id)
-        XCTAssertEqual(model.mailboxKey, "unified"); XCTAssertEqual(model.selection, inbox.id)
+        XCTAssertEqual(model.mailboxKey, "unified"); XCTAssertEqual(model.selection, MailConversationKey(inbox))
+        XCTAssertEqual(model.focusedMessageID, inbox.id)
     }
     func testStartupConsumesPendingRevealAfterLoadingState() async throws {
         let source = FixtureMailPageDataSource(), model = MailPageModel(source: source, defaults: makeTestDefaults().defaults)
@@ -66,9 +68,9 @@ final class MailUnifiedMailboxTests: XCTestCase {
             return message.id
         }
         model.start()
-        for _ in 0..<100 where model.selection != message.id { try await Task.sleep(for: .milliseconds(5)) }
+        for _ in 0..<100 where model.selection != MailConversationKey(message) { try await Task.sleep(for: .milliseconds(5)) }
         model.takePendingRevealMessageID = nil
         XCTAssertEqual(consumptions, 1); XCTAssertTrue(model.didStart)
-        XCTAssertEqual(model.selection, message.id); XCTAssertEqual(model.mailboxKey, "unified")
+        XCTAssertEqual(model.selection, MailConversationKey(message)); XCTAssertEqual(model.mailboxKey, "unified")
     }
 }

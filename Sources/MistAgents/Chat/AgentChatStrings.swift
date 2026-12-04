@@ -13,6 +13,7 @@ enum AgentChatStrings {
     static var markerRemove: String { NSLocalizedString("browser.agentChat.markerRemove", value: "Remove marker", comment: "Chat marker list - Remove this bookmark") }
     static var markerRename: String { NSLocalizedString("browser.agentChat.markerRename", value: "Rename", comment: "Chat marker list - Edit this bookmark's name") }
     static var markerList: String { NSLocalizedString("browser.agentChat.markerList", value: "Markers", comment: "Chat header - Open the list of named bookmarks") }
+    static var retitle: String { NSLocalizedString("browser.agentChat.retitle", value: "Retitle from Conversation", comment: "Chat header - Rename this chat from a summary of its whole conversation") }
     static var hidePreviews: String { NSLocalizedString("browser.agent.preview.hideAll", value: "Hide tab previews", comment: "Chat header - Hide this chat's tab preview cards") }
     static var showPreviews: String { NSLocalizedString("browser.agent.preview.showAll", value: "Show tab previews", comment: "Chat header - Show this chat's hidden tab preview cards again") }
     static var markerName: String { NSLocalizedString("browser.agentChat.markerName", value: "Marker name", comment: "Chat marker - Name field placeholder and accessibility label") }
@@ -92,6 +93,9 @@ enum AgentChatStrings {
         }
         return (parts + [reset].compactMap { $0 }).joined(separator: " · ")
     }
+    private static func slackMessage(_ text: String) -> String {
+        SlackMrkdwn.resolvingMentions(text, user: { slackUserName?($0) }, channel: { slackChannelName?($0)?.name })
+    }
     static var removeMention: String { NSLocalizedString("browser.agentChat.removeMention", value: "Remove tab mention", comment: "Mention banner - Remove every mention of this tab from the draft") }
     static func browserPermission(_ request: AgentChatItem.PermissionRequest) -> (title: String, detail: String?, message: String?)? {
         // Some providers supply only a human-readable summary of the call.
@@ -106,17 +110,20 @@ enum AgentChatStrings {
         switch tool {
         case "slack_complete_file_upload":
             if let channel = request.input["channel_id"].string, !channel.isEmpty {
-                action = String(format: NSLocalizedString("browser.agent.permission.slackShareFile", value: "share a file in %@", comment: "Permission to share a Slack file; %@ is the destination"), slackDestination(channel) ?? channel)
+                let format = request.input["thread_ts"].string?.isEmpty == false
+                    ? NSLocalizedString("browser.agent.permission.slackReplyFile", value: "share a file in a Slack thread in %@", comment: "Permission to share a file as a Slack thread reply; %@ is the destination")
+                    : NSLocalizedString("browser.agent.permission.slackShareFile", value: "share a file in %@", comment: "Permission to share a Slack file; %@ is the destination")
+                action = String(format: format, slackDestination(channel) ?? channel)
             } else {
                 action = NSLocalizedString("browser.agent.permission.slackUploadFile", value: "upload a file to Slack", comment: "Permission to upload a file without a Slack destination")
             }
-            let lines = [request.input["title"].string, request.input["initial_comment"].string].compactMap { $0 }
-            detail = lines.isEmpty ? nil : lines.joined(separator: "\n")
+            message = request.input["initial_comment"].string.map(slackMessage)
+            detail = request.input["title"].string.flatMap { $0.isEmpty ? nil
+                : String(format: NSLocalizedString("browser.agent.permission.slackFileTitle", value: "Attachment: %@", comment: "Slack file share preview, below the message the file is shared with; %@ is the file's title"), $0) }
         case "slack_send_message", "slack_schedule_message":
             let channel = request.input["channel_id"].string ?? ""
             let destination = slackDestination(channel) ?? channel
-            message = SlackMrkdwn.resolvingMentions(request.input["message"].string ?? "",
-                user: { slackUserName?($0) }, channel: { slackChannelName?($0)?.name })
+            message = slackMessage(request.input["message"].string ?? "")
             if tool == "slack_schedule_message" {
                 action = String(format: NSLocalizedString("browser.agent.permission.slackSchedule", value: "schedule a Slack message to %@", comment: "Permission to schedule a Slack message; %@ is the destination"), destination)
                 let postAt = request.input["post_at"].double ?? request.input["post_at"].string.flatMap(Double.init)

@@ -265,6 +265,59 @@ final class MarkdownRendererTests: XCTestCase {
         XCTAssertEqual(ranges.last?.location, text.length - 4)
     }
 
+    func testUserMessageLinksURLsWithoutChangingText() throws {
+        let url = "https://example.com/archives/channel/p123?thread_ts=123.456&cid=channel"
+        let source = url + " summarize this thread"
+        let text = renderer.userMessageRuns(source)
+        XCTAssertEqual(text.string, source)
+        var effective = NSRange()
+        XCTAssertEqual(text.attribute(.link, at: 0, effectiveRange: &effective) as? URL, URL(string: url))
+        XCTAssertEqual(effective, (source as NSString).range(of: url))
+        XCTAssertEqual(text.attribute(.foregroundColor, at: 0, effectiveRange: nil) as? NSColor, .linkColor)
+        XCTAssertEqual(text.attribute(.underlineStyle, at: 0, effectiveRange: nil) as? Int, 0)
+        XCTAssertNil(text.attribute(.link, at: (source as NSString).range(of: "summarize").location, effectiveRange: nil))
+    }
+
+    func testUserMessageLinksOnlyExplicitWebAddresses() {
+        let source = "README.md example.com name@example.com www.example.com (https://example.com/a)"
+        let text = renderer.userMessageRuns(source)
+        XCTAssertEqual(text.string, source)
+        let ns = source as NSString
+        for plain in ["README.md", "example.com", "name@example.com"] {
+            XCTAssertNil(text.attribute(.link, at: ns.range(of: plain).location, effectiveRange: nil))
+        }
+        let www = ns.range(of: "www.example.com")
+        XCTAssertEqual(text.attribute(.link, at: www.location, effectiveRange: nil) as? URL, URL(string: "https://www.example.com"))
+        let url = ns.range(of: "https://example.com/a")
+        var effective = NSRange()
+        XCTAssertEqual(text.attribute(.link, at: url.location, effectiveRange: &effective) as? URL, URL(string: "https://example.com/a"))
+        XCTAssertEqual(effective, url)
+        XCTAssertNil(text.attribute(.link, at: NSMaxRange(url), effectiveRange: nil))
+    }
+
+    func testUserMessageLinksSkipCodeAndMentions() {
+        let source = "https://example.com/mention\n```\nhttps://example.com/code\n```"
+        let mentionRange = (source as NSString).range(of: "https://example.com/mention")
+        let mention = AgentTabMention(tabId: 1, title: "Page", url: "https://example.com", range: mentionRange)
+        let text = renderer.userMessageRuns(source, mentions: [mention])
+        XCTAssertEqual(text.string, "https://example.com/mention\n\u{200B}\nhttps://example.com/code\n")
+        for index in 0..<text.length { XCTAssertNil(text.attribute(.link, at: index, effectiveRange: nil)) }
+    }
+
+    func testUserMessageLinksDoNotUseSlashCommandStyling() {
+        var renderer = renderer
+        renderer.slashCommands = ["review", "archives"]
+        let source = "/review https://example.com/archives/x"
+        let text = renderer.userMessageRuns(source)
+        XCTAssertEqual(text.string, source)
+        XCTAssertNotNil(text.attribute(AgentChatSlashStyle.token, at: 0, effectiveRange: nil))
+        let range = (source as NSString).range(of: "https://example.com/archives/x")
+        for index in range.location..<NSMaxRange(range) {
+            XCTAssertNil(text.attribute(AgentChatSlashStyle.token, at: index, effectiveRange: nil))
+            XCTAssertEqual(text.attribute(.font, at: index, effectiveRange: nil) as? NSFont, renderer.nsFont)
+        }
+    }
+
     func testUserMessageWithoutClosedFenceIsUnchanged() {
         var renderer = renderer
         renderer.slashCommands = ["review"]
@@ -462,8 +515,33 @@ final class MarkdownRendererTests: XCTestCase {
                              manager.lineFragmentRect(forGlyphAt: manager.glyphIndexForCharacter(at: prefix.location), effectiveRange: nil).minY)
     }
 
-    func testEmojiAndCJKMentionTokensMoveIntactToNextLine() throws {
-        for title in ["Party 🎉 emoji 👩‍💻 page", "易思汇 留学 缴费"] {
+    func testLongSlashTokenFillsTheLineAndBreaksAfterASeparator() throws {
+        let command = "/anthropic-skills:built-in-browser"
+        XCTAssertEqual(AgentChatSlashStyle.breakOffsets(in: command), [11, 18, 24, 27])
+        XCTAssertEqual(AgentChatSlashStyle.breakOffsets(in: "/launch-codex"), [])
+        let text = AgentChatSlashStyle.plainText("Prefix words \(command) suffix", commands: ["anthropic-skills:built-in-browser"],
+                                                 font: .systemFont(ofSize: 16), color: .labelColor)
+        let source = text.string as NSString
+        let token = source.range(of: command)
+        let fits = text.attributedSubstring(from: NSRange(location: 0, length: token.location + 17)).size().width
+        let storage = NSTextStorage(attributedString: text)
+        let manager = NSLayoutManager()
+        manager.delegate = AgentChatSlashLayoutDelegate.shared
+        let container = AgentChatTextContainer(size: NSSize(width: ceil(fits) + 1, height: 1000))
+        container.lineFragmentPadding = 0
+        storage.addLayoutManager(manager)
+        manager.addTextContainer(container)
+        manager.ensureLayout(for: container)
+        func lineY(_ index: Int) -> CGFloat {
+            manager.lineFragmentRect(forGlyphAt: manager.glyphIndexForCharacter(at: index), effectiveRange: nil).minY
+        }
+        XCTAssertEqual(lineY(token.location), lineY(0), "the command starts on the prefix's line")
+        XCTAssertEqual(lineY(token.location + 10), lineY(0), "the line ends after anthropic-")
+        XCTAssertGreaterThan(lineY(token.location + 11), lineY(0))
+    }
+
+    func testMentionTokensWrapLikeTheTextAroundThem() throws {
+        for title in ["feat(models): read model facts from llmgateway", "Party 🎉 emoji 👩‍💻 page", "易思汇 留学 缴费"] {
             let mention = AgentTabMention(tabId: 1, title: title, url: "https://example.com")
             let prefix = "Prefix words "
             let text = NSMutableAttributedString(string: prefix + mention.tokenText + " suffix", attributes: [.font: NSFont.systemFont(ofSize: 16)])
@@ -475,16 +553,15 @@ final class MarkdownRendererTests: XCTestCase {
             let storage = NSTextStorage(attributedString: text)
             let manager = NSLayoutManager()
             manager.delegate = AgentChatSlashLayoutDelegate.shared
-            let container = AgentChatTextContainer(size: NSSize(width: ceil(max(prefixWidth + tokenWidth * 0.6, tokenWidth + 10)), height: 1000))
+            let container = AgentChatTextContainer(size: NSSize(width: ceil(prefixWidth + tokenWidth * 0.6), height: 1000))
             container.lineFragmentPadding = 0
             storage.addLayoutManager(manager)
             manager.addTextContainer(container)
             manager.ensureLayout(for: container)
             let first = manager.glyphIndexForCharacter(at: token.range.location)
             let last = manager.glyphIndexForCharacter(at: NSMaxRange(token.range) - 1)
-            XCTAssertEqual(manager.lineFragmentRect(forGlyphAt: first, effectiveRange: nil).minY,
-                           manager.lineFragmentRect(forGlyphAt: last, effectiveRange: nil).minY, title)
-            XCTAssertGreaterThan(manager.lineFragmentRect(forGlyphAt: first, effectiveRange: nil).minY, 0, title)
+            XCTAssertEqual(manager.lineFragmentRect(forGlyphAt: first, effectiveRange: nil).minY, 0, "\(title) starts beside the prefix")
+            XCTAssertGreaterThan(manager.lineFragmentRect(forGlyphAt: last, effectiveRange: nil).minY, 0, "\(title) wraps inside")
         }
     }
 

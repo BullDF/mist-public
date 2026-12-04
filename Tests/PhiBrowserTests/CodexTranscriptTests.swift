@@ -211,7 +211,7 @@ final class CodexTranscriptTests: XCTestCase {
 
     func testACommandReadingMemoryFilesShowsAsRecalledMemories() {
         var transcript = CodexTranscript()
-        let item = #"{"id":"cmd","type":"commandExecution","command":"/bin/zsh -lc \"cat memory/MEMORY.md memory/ema/a.md\"","cwd":"/agent","commandActions":[{"type":"read","command":"cat memory/MEMORY.md","name":"MEMORY.md","path":"memory/MEMORY.md"},{"type":"read","command":"cat memory/ema/a.md","name":"a.md","path":"memory/ema/a.md"}]"#
+        let item = #"{"id":"cmd","type":"commandExecution","command":"/bin/zsh -lc \"cat memory/MEMORY.md memory/work/a.md\"","cwd":"/agent","commandActions":[{"type":"read","command":"cat memory/MEMORY.md","name":"MEMORY.md","path":"memory/MEMORY.md"},{"type":"read","command":"cat memory/work/a.md","name":"a.md","path":"memory/work/a.md"}]"#
         transcript.apply(CodexFixtures.json(#"{"method":"item/started","params":{"item":"# + item + #","status":"inProgress"}}}"#))
         transcript.apply(CodexFixtures.json(#"{"method":"item/completed","params":{"item":"# + item + #","status":"completed","exitCode":0}}}"#))
         guard case let .toolCall(command) = transcript.items.first?.kind else { return XCTFail() }

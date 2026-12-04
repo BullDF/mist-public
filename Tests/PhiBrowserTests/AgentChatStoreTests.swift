@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 import XCTest
 #if !MIST_CLAUDE_CODE_HOSTLESS_TESTS
@@ -1329,6 +1330,8 @@ final class AgentChatStoreTests: XCTestCase {
             .init(id: "end", kind: .turnEnd(durationMilliseconds: 1, finishedAt: Date())),
         ]
         XCTAssertEqual(AgentChatTranscriptText.render(items), "Johnny: Start\nMessage from @abcd (Parent): Task\nWorking\n• read_agent abcd (running)\n$ false (exit 1)\nOutput\nAsks: Pick\nChoice\nWhich?\n- A: First\n[task] Done\nFinal one\nFinal two\n[Notice]\n— turn ended")
+        XCTAssertEqual(AgentChatTranscriptText.render(items, includeCommandOutput: false),
+                       AgentChatTranscriptText.render(items.filter { $0.id != "out" }))
         XCTAssertFalse(AgentChatTranscriptText.lastTurnStopped(items))
         let stopped = AgentChatItem(id: "stopped", kind: .turnEnd(durationMilliseconds: 1, finishedAt: Date(), stopped: true))
         XCTAssertTrue(AgentChatTranscriptText.lastTurnStopped(items + [stopped]))
@@ -2488,6 +2491,67 @@ final class AgentChatStoreTests: XCTestCase {
         XCTAssertEqual(reloaded, [42, 42])
     }
 
+
+    @MainActor func testRetitleSavesManualTitleAndIgnoresDuplicateRequest() async throws {
+        try await assertRetitle(reply: "Draft a visa letter", expectedManualTitle: "Draft a visa letter")
+    }
+
+    @MainActor func testRetitleWithNoReplyKeepsTitle() async throws {
+        try await assertRetitle(reply: nil, expectedManualTitle: nil)
+    }
+
+    @MainActor func testRetitleKeepsManualRenameMadeWhileWaiting() async throws {
+        try await assertRetitle(reply: "Draft a visa letter", renameWhileWaiting: "My chosen title",
+                                expectedManualTitle: "My chosen title")
+    }
+
+    @MainActor private func assertRetitle(reply: String?, renameWhileWaiting: String? = nil,
+                                         expectedManualTitle: String?) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let store = AgentChatStore(route: .init(baseDirectory: directory), tabExists: { _ in true },
+                                   browserSessionFactory: { _, _, _ in FakeSession() })
+        defer { store.terminate() }
+        let conversation = try store.create(request: .init(prompt: "Opening question", attachments: [], config: .init(folder: directory), windowId: 1),
+                                            tabId: 42)
+        conversation.update(items: [
+            .init(id: "prompt", kind: .userMessage(text: "Opening question", images: [])),
+            .init(id: "output", kind: .commandOutput(command: "ls", text: "Raw output", isError: false)),
+            .init(id: "reply", kind: .assistantText(text: "Let's draft a visa letter.", isStreaming: false))
+        ], status: .idle)
+        let started = expectation(description: "Namer received conversation")
+        let finished = expectation(description: "Retitling flag cleared")
+        var response: CheckedContinuation<String?, Never>?
+        var inputs: [String] = []
+        store.retitleNamer = { text in
+            inputs.append(text)
+            guard inputs.count == 1 else { return nil }
+            return await withCheckedContinuation {
+                response = $0
+                started.fulfill()
+            }
+        }
+        let subscription = conversation.$retitling.dropFirst().filter { !$0 }.prefix(1).sink { _ in finished.fulfill() }
+        defer { subscription.cancel() }
+
+        store.retitle(conversation.id)
+        XCTAssertTrue(conversation.retitling)
+        await fulfillment(of: [started], timeout: 2)
+        let pendingReply = try XCTUnwrap(response)
+        XCTAssertTrue(conversation.retitling)
+        store.retitle(conversation.id)
+        if let renameWhileWaiting { store.rename(conversation.id, to: renameWhileWaiting, tabId: 42) }
+        pendingReply.resume(returning: reply)
+        await fulfillment(of: [finished], timeout: 2)
+
+        XCTAssertEqual(inputs, ["Johnny: Opening question\nLet's draft a visa letter."])
+        XCTAssertFalse(conversation.retitling)
+        XCTAssertEqual(conversation.manualTitle, expectedManualTitle)
+        XCTAssertEqual(conversation.title, expectedManualTitle ?? "Opening question")
+        XCTAssertEqual(store.route.storedTitle(for: conversation.id), conversation.title)
+        XCTAssertEqual(store.route.readRecord(for: conversation.id)?.manualTitle, expectedManualTitle)
+    }
 
     @MainActor
     func testGeneratedTitleCannotReplaceManualName() throws {

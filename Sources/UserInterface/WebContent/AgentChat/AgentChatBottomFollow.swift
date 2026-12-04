@@ -12,10 +12,15 @@ enum AgentChatBottomFollow {
 
     /// Whether a following transcript's live scroll sits at `y` above its `bottom` because the reader scrolled up,
     /// however little. AppKit tracks a trackpad gesture itself after its first events, so no deltas reach the app
-    /// and the position decides. Two moves above the bottom aren't the reader's: the bounce back after the live
-    /// scroll went past the bottom, and AppKit settling at a bottom the document had earlier in the live scroll.
+    /// and the position decides. The bounce back and settling at a bottom the document had during the bounce
+    /// aren't the reader scrolling away.
     static func scrollsAway(y: CGFloat, bottom: CGFloat, overscrolled: Bool, earlierBottoms: [CGFloat]) -> Bool {
         !overscrolled && y < bottom - 0.5 && !earlierBottoms.contains { $0 < bottom - 0.5 && abs($0 - y) <= 1 }
+    }
+
+    /// AppKit may land a bounce at the current bottom or at one it knew before the document grew.
+    static func bounceLands(y: CGFloat, bottom: CGFloat, bounceBottoms: [CGFloat]) -> Bool {
+        y <= bottom + 0.5 && (abs(y - bottom) <= 0.5 || bounceBottoms.contains { abs($0 - y) <= 1 })
     }
 
     /// Whether the transcript follows its bottom with the viewport `distance` above it. A following transcript

@@ -19,11 +19,11 @@ final class MailPageViewController: NSViewController, MistAppPage, NSSplitViewDe
     let searchField = NSSearchField()
     private let serverSearchButton = MistButton(title: MailStrings.searchOnServer, size: .regular)
     private let markAllReadButton = MistIconButton(symbol: "envelope.open", title: MailStrings.markAllRead)
-    private let banner = NSStackView(), notice = MistNoticeBar()
+    private let notice = MistNoticeBar()
     private let noAccounts = MistUnavailableStateView(glyph: .symbol("envelope"), title: MailStrings.noAccountsTitle,
         message: MailStrings.noAccountsMessage, actionTitle: MailStrings.addAccount, onAction: { MailPageViewController.openSettings() })
     private var nodes: [MailboxTreeNode] = []
-    private var displayedMessages: [MailMessageSummary] = []
+    private var displayedConversations: [MailConversation] = []
     private var subscriptions = Set<AnyCancellable>()
     private var scrollObserver: NSObjectProtocol?
     private var userCollapsedMailboxes = false, automaticallyCollapsed = false, applyingSelection = false
@@ -90,13 +90,10 @@ final class MailPageViewController: NSViewController, MistAppPage, NSSplitViewDe
         needsDefaultPanePositions = UserDefaults.standard.object(forKey: "NSSplitView Subview Frames MistMailPanes2") == nil
         // Window resizes go to the reading pane first.
         split.setHoldingPriority(.init(260), forSubviewAt: 0); split.setHoldingPriority(.init(255), forSubviewAt: 1); split.setHoldingPriority(.defaultLow, forSubviewAt: 2)
-        banner.orientation = .vertical; banner.edgeInsets = NSEdgeInsets(top: 10, left: 12, bottom: 0, right: 12)
         notice.action.onClick = { Self.openSettings() }
-        banner.addArrangedSubview(notice)
-        notice.widthAnchor.constraint(equalTo: banner.widthAnchor, constant: -24).isActive = true
-        let stack = NSStackView(views: [banner, split]); stack.orientation = .vertical; stack.spacing = 0; stack.alignment = .leading
+        let stack = NSStackView(views: [notice, split]); stack.orientation = .vertical; stack.spacing = 0; stack.alignment = .leading
         view.addSubview(stack); stack.translatesAutoresizingMaskIntoConstraints = false
-        NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo: view.leadingAnchor), stack.trailingAnchor.constraint(equalTo: view.trailingAnchor), stack.topAnchor.constraint(equalTo: view.topAnchor), stack.bottomAnchor.constraint(equalTo: view.bottomAnchor), split.widthAnchor.constraint(equalTo: stack.widthAnchor), banner.widthAnchor.constraint(equalTo: stack.widthAnchor)])
+        NSLayoutConstraint.activate([stack.leadingAnchor.constraint(equalTo: view.leadingAnchor), stack.trailingAnchor.constraint(equalTo: view.trailingAnchor), stack.topAnchor.constraint(equalTo: view.topAnchor), stack.bottomAnchor.constraint(equalTo: view.bottomAnchor), split.widthAnchor.constraint(equalTo: stack.widthAnchor), notice.widthAnchor.constraint(equalTo: stack.widthAnchor)])
         configureNoAccounts()
         model.objectWillChange.receive(on: RunLoop.main).sink { [weak self] in self?.render() }.store(in: &subscriptions)
         model.start(); render()
@@ -272,8 +269,8 @@ final class MailPageViewController: NSViewController, MistAppPage, NSSplitViewDe
         table.columnAutoresizingStyle = .lastColumnOnlyAutoresizingStyle; table.setAccessibilityLabel(MailStrings.messages)
         table.onDelete = { [weak self] in self?.model.perform(.delete) }
         table.contextMenu = { [weak self] row in
-            guard let self, displayedMessages.indices.contains(row) else { return nil }
-            return MailMessageMenus.menu(for: displayedMessages[row], model: model)
+            guard let self, displayedConversations.indices.contains(row) else { return nil }
+            return MailMessageMenus.menu(for: displayedConversations[row], model: model)
         }
         messageScroll.documentView = table; messageScroll.hasVerticalScroller = true; messageScroll.drawsBackground = false
         messageScroll.contentView.postsBoundsChangedNotifications = true
@@ -307,23 +304,25 @@ final class MailPageViewController: NSViewController, MistAppPage, NSSplitViewDe
         if searchField.stringValue != model.searchQuery { searchField.stringValue = model.searchQuery }
         serverSearchButton.isHidden = !model.isSearching; serverSearchButton.isEnabled = !model.searchingServer
         let failure = model.failedAccounts.first.map { String(format: MailStrings.signInFailed, $0.config.displayName) }
-        notice.show(message: model.banner ?? failure ?? "", actionTitle: failure == nil ? nil : MailStrings.settings); banner.isHidden = notice.message.stringValue.isEmpty
+        notice.show(message: model.banner ?? failure ?? "", actionTitle: failure == nil ? nil : MailStrings.settings); notice.isHidden = notice.message.stringValue.isEmpty
         nodes = MailboxTreeNode.build(model.state); applyingSelection = true
         outline.reloadData(); expandMailboxes(nodes)
         for row in 0..<outline.numberOfRows where (outline.item(atRow: row) as? MailboxTreeNode)?.key == model.mailboxKey { outline.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) }
-        if displayedMessages != model.messages {
+        let rowsChanged = displayedConversations != model.conversations
+        if rowsChanged {
             let visible = table.rows(in: messageScroll.contentView.bounds)
             // Scrolled down, the top visible row stays put; at the top, new mail shows above it.
-            let validTop = messageScroll.contentView.bounds.minY > 0 && visible.location != NSNotFound && visible.location < displayedMessages.count
-            let top = validTop ? displayedMessages[visible.location].id : nil
+            let validTop = messageScroll.contentView.bounds.minY > 0 && visible.location != NSNotFound && visible.location < displayedConversations.count
+            let top = validTop ? displayedConversations[visible.location].key : nil
             let offset = validTop ? messageScroll.contentView.bounds.minY - table.rect(ofRow: visible.location).minY : 0
-            displayedMessages = model.messages; table.reloadData()
-            if let top, let index = displayedMessages.firstIndex(where: { $0.id == top }) { messageScroll.contentView.scroll(to: NSPoint(x: 0, y: table.rect(ofRow: index).minY + offset)); messageScroll.reflectScrolledClipView(messageScroll.contentView) }
+            displayedConversations = model.conversations; table.reloadData()
+            if let top, let index = displayedConversations.firstIndex(where: { $0.key == top }) { messageScroll.contentView.scroll(to: NSPoint(x: 0, y: table.rect(ofRow: index).minY + offset)); messageScroll.reflectScrolledClipView(messageScroll.contentView) }
         }
-        if let id = model.selection, let row = displayedMessages.firstIndex(where: { $0.id == id }) { table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) } else { table.deselectAll(nil) }
+        if let key = model.selection, let row = displayedConversations.firstIndex(where: { $0.key == key }) { table.selectRowIndexes(IndexSet(integer: row), byExtendingSelection: false) } else { table.deselectAll(nil) }
         applyingSelection = false
-        placeholder.show(message: model.loading ? MailStrings.loading : (model.isSearching ? MailStrings.noResults : MailStrings.emptyMailbox), loading: model.loading); placeholder.isHidden = !model.messages.isEmpty
+        placeholder.show(message: model.loading ? MailStrings.loading : (model.isSearching ? MailStrings.noResults : MailStrings.emptyMailbox), loading: model.loading); placeholder.isHidden = !displayedConversations.isEmpty
         updateReaderSelection()
+        if rowsChanged, !displayedConversations.isEmpty { loadMoreIfNeeded() }
     }
     func updateReaderSelection() {
         if let compose = model.compose {
@@ -339,7 +338,8 @@ final class MailPageViewController: NSViewController, MistAppPage, NSSplitViewDe
             }
             reader.view.isHidden = true
         } else {
-            removeComposer(); reader.view.isHidden = false; reader.show(model.selectedMessage)
+            removeComposer(); reader.view.isHidden = false
+            reader.show(model.selectedConversation, scope: model.mailboxIDs, focus: model.focusedMessageID)
         }
     }
     private func removeComposer() {
@@ -348,22 +348,23 @@ final class MailPageViewController: NSViewController, MistAppPage, NSSplitViewDe
     }
     private func loadMoreIfNeeded() {
         let visible = table.rows(in: messageScroll.contentView.bounds)
-        if visible.location != NSNotFound, visible.location + visible.length >= displayedMessages.count - 15 { model.loadMore() }
+        if visible.location != NSNotFound, visible.location + visible.length >= displayedConversations.count - 15 { model.loadMore() }
     }
-    func numberOfRows(in tableView: NSTableView) -> Int { displayedMessages.count }
+    func numberOfRows(in tableView: NSTableView) -> Int { displayedConversations.count }
     func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
         let row = MistRowView(style: .list); row.backgroundInsets = NSSize(width: 8, height: 2); return row
     }
     func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView? {
         let id = NSUserInterfaceItemIdentifier("mail.messageRow")
         let cell = tableView.makeView(withIdentifier: id, owner: self) as? MailMessageCell ?? MailMessageCell(frame: .zero); cell.identifier = id
-        let message = displayedMessages[row], role = model.state.mailboxes.first { $0.id == displayedMessages[row].mailboxID }?.role
-        cell.update(message, role: role, accountName: model.mailbox == nil ? model.state.accounts.first { $0.id == message.accountID }?.config.displayName : nil)
+        let conversation = displayedConversations[row], message = conversation.latest
+        let role = model.state.mailboxes.first { $0.id == message.mailboxID }?.role
+        cell.update(conversation, role: role, accountName: model.mailbox == nil ? model.state.accounts.first { $0.id == message.accountID }?.config.displayName : nil)
         return cell
     }
     func tableViewSelectionDidChange(_ notification: Notification) {
         guard !applyingSelection else { return }
-        model.selectMessage(displayedMessages.indices.contains(table.selectedRow) ? displayedMessages[table.selectedRow].id : nil)
+        model.selectConversation(displayedConversations.indices.contains(table.selectedRow) ? displayedConversations[table.selectedRow].key : nil)
     }
     func outlineView(_ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?) -> Int { (item as? MailboxTreeNode)?.children.count ?? nodes.count }
     func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any { (item as? MailboxTreeNode)?.children[index] ?? nodes[index] }

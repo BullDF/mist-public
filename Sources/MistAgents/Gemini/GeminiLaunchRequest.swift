@@ -16,6 +16,13 @@ struct GeminiLaunchRequest: Sendable {
     var sender: AgentMessageSender?
     var resume: AgentChatResume?
 
+    /// A settings file in the chat's folder, which Gemini would merge over Drifter's: the per-chat file loads only
+    /// at user scope, since Gemini ignores system settings outside a root-owned folder (0.71).
+    var workspaceSettings: URL? {
+        let file = cwd.appendingPathComponent(".gemini/settings.json")
+        return FileManager.default.fileExists(atPath: file.path) ? file : nil
+    }
+
     func prepareHome(models: [String]) throws {
         let settingsFolder = cliHome.appendingPathComponent(".gemini", isDirectory: true)
         try FileManager.default.createDirectory(at: settingsFolder, withIntermediateDirectories: true)

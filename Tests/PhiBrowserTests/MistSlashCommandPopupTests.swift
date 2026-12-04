@@ -502,4 +502,70 @@ final class MistSlashCommandPopupTests: XCTestCase {
         rebuilt[1].mouseEntered(with: event)
         XCTAssertEqual(popup.selectedIndex, 0)
     }
+
+    func testLongListKeepsViewsOnlyForVisibleRowsAndReusesThem() throws {
+        let popup = MistSlashCommandPopup()
+        popup.frame = NSRect(x: 0, y: 0, width: 650, height: 264)
+        let commands = (0..<100).map { ClaudeCodeSlashCommand(name: String(format: "cmd%03d", $0), description: "Command \($0)", argumentHint: "") }
+        func rows() throws -> [HoverableView] { try XCTUnwrap(popup.accessibilityChildren() as? [HoverableView]) }
+        popup.update(ClaudeCodeSlashMatcher.matches(commands, query: ""))
+        popup.layoutSubtreeIfNeeded()
+        XCTAssertLessThanOrEqual(try rows().count, 8)
+        XCTAssertEqual(try rows().first?.accessibilityLabel(), "/cmd000. Command 0")
+        let document = try XCTUnwrap(try rows().first?.superview)
+
+        popup.move(50)
+        XCTAssertEqual(popup.selectedIndex, 50)
+        let selected = try XCTUnwrap(try rows().first { $0.isSelected })
+        XCTAssertEqual(selected.accessibilityLabel(), "/cmd050. Command 50")
+        XCTAssertTrue(document.visibleRect.intersects(selected.frame))
+        XCTAssertLessThanOrEqual(document.subviews.count, 8)
+        popup.move(-50)
+        XCTAssertEqual(try rows().first { $0.isSelected }?.accessibilityLabel(), "/cmd000. Command 0")
+        XCTAssertLessThanOrEqual(document.subviews.count, 8)
+
+        popup.update(ClaudeCodeSlashMatcher.matches(Array(commands.prefix(3)), query: ""))
+        popup.layoutSubtreeIfNeeded()
+        XCTAssertEqual(try rows().map { $0.accessibilityLabel() ?? "" }, ["/cmd000. Command 0", "/cmd001. Command 1", "/cmd002. Command 2"])
+        XCTAssertEqual(document.subviews.count, 3)
+        popup.update(ClaudeCodeSlashMatcher.matches(Array(commands.reversed()), query: ""))
+        popup.layoutSubtreeIfNeeded()
+        XCTAssertEqual(try rows().first?.accessibilityLabel(), "/cmd099. Command 99")
+        XCTAssertLessThanOrEqual(document.subviews.count, 8)
+    }
+
+    func testNameColumnFitsTheWidestMatchEvenOffScreen() throws {
+        let popup = MistSlashCommandPopup()
+        popup.frame = NSRect(x: 0, y: 0, width: 650, height: 264)
+        let widest = "a-much-longer-command-name"
+        let commands = (0..<40).map { ClaudeCodeSlashCommand(name: String(format: "c%02d", $0), description: "Short", argumentHint: "") }
+            + [ClaudeCodeSlashCommand(name: widest, description: "Long", argumentHint: "")]
+        popup.update(ClaudeCodeSlashMatcher.matches(commands, query: ""))
+        popup.layoutSubtreeIfNeeded()
+        let row = try XCTUnwrap(popup.accessibilityChildren()?.first as? NSView)
+        XCTAssertEqual(row.accessibilityLabel(), "/c00. Short")
+        let name = try XCTUnwrap(row.subviews.compactMap { $0 as? NSTextField }.first { $0.stringValue.hasPrefix("/") })
+        let font = NSFont.monospacedSystemFont(ofSize: 13, weight: .regular)
+        let widestWidth = ceil(("/" + widest as NSString).size(withAttributes: [.font: font]).width) + 4
+        XCTAssertGreaterThanOrEqual(name.frame.width, widestWidth)
+        XCTAssertLessThanOrEqual(name.frame.width, widestWidth + 8)
+    }
+
+    func testMentionPopupKeepsViewsOnlyForVisibleRowsWithTheCurrentTabFirst() throws {
+        let popup = MistTabMentionPopup()
+        popup.frame = NSRect(x: 0, y: 0, width: 320, height: 264)
+        let mentions = (0..<50).map {
+            AgentTabMention(tab: Tab(guid: 100 + $0, url: "https://example.com/\($0)", isActive: false, index: $0, title: "Tab \($0)"), position: $0 + 1)
+        }
+        popup.update(Array(mentions.dropFirst()), current: mentions[0])
+        popup.layoutSubtreeIfNeeded()
+        let rows = try XCTUnwrap(popup.accessibilityChildren() as? [MistTabMentionRow])
+        XCTAssertLessThanOrEqual(rows.count, 8)
+        XCTAssertEqual(rows.first?.accessibilityLabel(), AgentChatStrings.currentTab + ". Tab 0")
+        popup.move(30)
+        XCTAssertEqual(popup.selectedMention?.tabId, 130)
+        let scrolled = try XCTUnwrap(popup.accessibilityChildren() as? [MistTabMentionRow])
+        XCTAssertLessThanOrEqual(scrolled.count, 8)
+        XCTAssertTrue(scrolled.contains { $0.isSelected && $0.accessibilityLabel()?.hasPrefix("Tab 30.") == true })
+    }
 }

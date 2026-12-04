@@ -20,6 +20,11 @@ check(!follow.scrollsAway(y: 80, bottom: 100, overscrolled: true, earlierBottoms
 check(!follow.scrollsAway(y: 60.5, bottom: 100, overscrolled: false, earlierBottoms: [60, 100]), "settling at the bottom before growth")
 check(follow.scrollsAway(y: 57, bottom: 100, overscrolled: false, earlierBottoms: [60, 100]), "above an earlier bottom")
 
+check(follow.bounceLands(y: 100, bottom: 100, bounceBottoms: [60, 100]), "lands at the current bottom")
+check(follow.bounceLands(y: 60.5, bottom: 100, bounceBottoms: [60, 100]), "lands at an earlier bottom")
+check(!follow.bounceLands(y: 101, bottom: 100, bounceBottoms: [60, 100]), "still past the bottom")
+check(!follow.bounceLands(y: 80, bottom: 100, bounceBottoms: [60, 100]), "still between bottoms")
+
 // Following tolerates its own drift near the bottom, and the slack of a live scroll settling during growth.
 check(follow.follows(distance: 0, following: true), "at the bottom")
 check(follow.follows(distance: 20, following: true), "drift within the tolerance")

@@ -14,6 +14,7 @@ final class ClaudeCodeLaunchTests: XCTestCase {
         XCTAssertEqual(try value("--disallowedTools"), "Skill")
         let settings = try JSONDecoder().decode(ClaudeCodeJSON.self, from: Data(value("--settings").utf8))
         XCTAssertEqual(settings["autoMemoryDirectory"].string, "/owned/memory")
+        XCTAssertEqual(settings["autoCompactEnabled"], .bool(false))
         XCTAssertEqual(settings["enabledPlugins"], .object(["cc-plugin-plugin-authoring@builtin": .bool(false)]))
         XCTAssertEqual(settings["env"], .object(["CLAUDE_CODE_DISABLE_BUNDLED_SKILLS": .string("1"), "CLAUDE_CODE_DISABLE_ADVISOR_TOOL": .string("1"),
                                                  "CLAUDE_CODE_ARTIFACT": .string("1")]))

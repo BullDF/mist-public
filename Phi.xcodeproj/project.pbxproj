@@ -76,12 +76,14 @@
 		C01120260000000000000102 /* MailComposeModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = C01120260000000000000002; };
 		424F7AEBBAE639125F9DED2F /* MistMailSettingViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74EC5615A2A53508763029A4; };
 		B5DED0D4A266EB593911E67B /* MailReaderViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 72A411190FD862B80230F31A; };
+		BC966BF28D8C4934A2464CE9 /* MailReaderCard.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5F7D75BE565741D58005976F; };
 		07AF20310D262D5383160F4C /* MailBodyWebView.swift in Sources */ = {isa = PBXBuildFile; fileRef = A43E5081276592201AEFB18E; };
 		0317F9387AA8F0587ADC26C1 /* MailBodyPreparation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 35DE2D674B09E8813275C715; };
 		36E51D9FAB789E87BFD23A61 /* FixtureMailPageDataSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 724B20D7783D4B3A0CDB7EA2; };
 		A23FAE6FB2288BB7AD6CB7F7 /* MailListViews.swift in Sources */ = {isa = PBXBuildFile; fileRef = 6709A96CF933CCFC3746625A; };
 		E3CEF5E9CBB5DC39CAF5219B /* MailPresentation.swift in Sources */ = {isa = PBXBuildFile; fileRef = 2296E9AA7D3A9CCAE92F6363; };
 		66A441490654D2DDAF0E0F50 /* MailPageModel.swift in Sources */ = {isa = PBXBuildFile; fileRef = 75212BBE1BAED11D8BCD8267; };
+		ED9897D3511E4EC69879EF54 /* MailConversation.swift in Sources */ = {isa = PBXBuildFile; fileRef = A9AF44B13C7F4BA384D82F95; };
 		F1254CC49EBFE37F6F08BCB4 /* MailPageDataSource.swift in Sources */ = {isa = PBXBuildFile; fileRef = 5B7BD2D051D5FA7D322C46D2; };
 		187F6E767C9D909FD1E6D37F /* MailPageViewController.swift in Sources */ = {isa = PBXBuildFile; fileRef = 74027ABD695FE9C0AB04E50A; };
 		0510858231644608BA557E9F /* MailStrings.swift in Sources */ = {isa = PBXBuildFile; fileRef = 89A72F64A184BC2BEC25ADF6; };
@@ -835,12 +837,14 @@
 		C01120260000000000000002 /* MailComposeModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UserInterface/WebContent/Mail/MailComposeModel.swift; sourceTree = SOURCE_ROOT; };
 		74EC5615A2A53508763029A4 /* MistMailSettingViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UserInterface/Preferences/Mail/MistMailSettingViewController.swift; sourceTree = SOURCE_ROOT; };
 		72A411190FD862B80230F31A /* MailReaderViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UserInterface/WebContent/Mail/MailReaderViewController.swift; sourceTree = SOURCE_ROOT; };
+		5F7D75BE565741D58005976F /* MailReaderCard.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UserInterface/WebContent/Mail/MailReaderCard.swift; sourceTree = SOURCE_ROOT; };
 		A43E5081276592201AEFB18E /* MailBodyWebView.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UserInterface/WebContent/Mail/MailBodyWebView.swift; sourceTree = SOURCE_ROOT; };
 		35DE2D674B09E8813275C715 /* MailBodyPreparation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UserInterface/WebContent/Mail/MailBodyPreparation.swift; sourceTree = SOURCE_ROOT; };
 		724B20D7783D4B3A0CDB7EA2 /* FixtureMailPageDataSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UserInterface/WebContent/Mail/FixtureMailPageDataSource.swift; sourceTree = SOURCE_ROOT; };
 		6709A96CF933CCFC3746625A /* MailListViews.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UserInterface/WebContent/Mail/MailListViews.swift; sourceTree = SOURCE_ROOT; };
 		2296E9AA7D3A9CCAE92F6363 /* MailPresentation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UserInterface/WebContent/Mail/MailPresentation.swift; sourceTree = SOURCE_ROOT; };
 		75212BBE1BAED11D8BCD8267 /* MailPageModel.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UserInterface/WebContent/Mail/MailPageModel.swift; sourceTree = SOURCE_ROOT; };
+		A9AF44B13C7F4BA384D82F95 /* MailConversation.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UserInterface/WebContent/Mail/MailConversation.swift; sourceTree = SOURCE_ROOT; };
 		5B7BD2D051D5FA7D322C46D2 /* MailPageDataSource.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UserInterface/WebContent/Mail/MailPageDataSource.swift; sourceTree = SOURCE_ROOT; };
 		74027ABD695FE9C0AB04E50A /* MailPageViewController.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/UserInterface/WebContent/Mail/MailPageViewController.swift; sourceTree = SOURCE_ROOT; };
 		89A72F64A184BC2BEC25ADF6 /* MailStrings.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Sources/MistMail/MailStrings.swift; sourceTree = SOURCE_ROOT; };
@@ -2795,6 +2799,7 @@
 				74027ABD695FE9C0AB04E50A /* MailPageViewController.swift */,
 				5B7BD2D051D5FA7D322C46D2 /* MailPageDataSource.swift */,
 				75212BBE1BAED11D8BCD8267 /* MailPageModel.swift */,
+				A9AF44B13C7F4BA384D82F95 /* MailConversation.swift */,
 				C01120260000000000000001 /* MailComposeFormatting.swift */,
 				C01120260000000000000002 /* MailComposeModel.swift */,
 				C01120260000000000000003 /* MailComposeEditor.swift */,
@@ -2807,6 +2812,7 @@
 				35DE2D674B09E8813275C715 /* MailBodyPreparation.swift */,
 				A43E5081276592201AEFB18E /* MailBodyWebView.swift */,
 				72A411190FD862B80230F31A /* MailReaderViewController.swift */,
+				5F7D75BE565741D58005976F /* MailReaderCard.swift */,
 				74EC5615A2A53508763029A4 /* MistMailSettingViewController.swift */,
 				AC2526000000000000000002 /* AgentChatRoute.swift */,
 				CB1029000000000000000001 /* AgentCodeBlocks.swift */,
@@ -3326,6 +3332,7 @@
 				187F6E767C9D909FD1E6D37F /* MailPageViewController.swift in Sources */,
 				F1254CC49EBFE37F6F08BCB4 /* MailPageDataSource.swift in Sources */,
 				66A441490654D2DDAF0E0F50 /* MailPageModel.swift in Sources */,
+				ED9897D3511E4EC69879EF54 /* MailConversation.swift in Sources */,
 				C01120260000000000000101 /* MailComposeFormatting.swift in Sources */,
 				C01120260000000000000102 /* MailComposeModel.swift in Sources */,
 				C01120260000000000000103 /* MailComposeEditor.swift in Sources */,
@@ -3338,6 +3345,7 @@
 				0317F9387AA8F0587ADC26C1 /* MailBodyPreparation.swift in Sources */,
 				07AF20310D262D5383160F4C /* MailBodyWebView.swift in Sources */,
 				B5DED0D4A266EB593911E67B /* MailReaderViewController.swift in Sources */,
+				BC966BF28D8C4934A2464CE9 /* MailReaderCard.swift in Sources */,
 				424F7AEBBAE639125F9DED2F /* MistMailSettingViewController.swift in Sources */,
 				AC2526000000000000010002 /* AgentChatRoute.swift in Sources */,
 				CB1029000000000000010001 /* AgentCodeBlocks.swift in Sources */,

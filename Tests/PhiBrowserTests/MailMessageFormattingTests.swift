@@ -44,7 +44,7 @@ final class MailMessageCellTests: XCTestCase {
         func cell(flags: Set<String>) -> MailMessageCell {
             let message = MailMessageSummary(id: UUID(), accountID: UUID(), mailboxID: UUID(), sender: [.init("sender@example.com")], subject: "Notes", snippet: "A snippet", date: Date(), flags: flags, hasAttachments: false, uid: 1)
             let cell = MailMessageCell(frame: NSRect(x: 0, y: 0, width: 360, height: MailMessageCell.rowHeight))
-            cell.update(message, role: nil, accountName: nil)
+            cell.update(MailConversation(key: MailConversationKey(message), messages: [message]), role: nil, accountName: nil)
             cell.layoutSubtreeIfNeeded()
             return cell
         }
@@ -75,7 +75,7 @@ final class MailMessageCellTests: XCTestCase {
     func testTwoLineSnippetFitsInsideTheRowPadding() {
         let message = MailMessageSummary(id: UUID(), accountID: UUID(), mailboxID: UUID(), sender: [.init("sender@example.com")], subject: "Notes", snippet: "First line\nSecond line", date: Date(), flags: [], hasAttachments: false, uid: 1)
         let cell = MailMessageCell(frame: NSRect(x: 0, y: 0, width: 360, height: MailMessageCell.rowHeight))
-        cell.update(message, role: nil, accountName: nil)
+        cell.update(MailConversation(key: MailConversationKey(message), messages: [message]), role: nil, accountName: nil)
         cell.layoutSubtreeIfNeeded()
         let snippet = cell.snippet.convert(cell.snippet.bounds, to: cell)
         let sender = cell.sender.convert(cell.sender.bounds, to: cell)

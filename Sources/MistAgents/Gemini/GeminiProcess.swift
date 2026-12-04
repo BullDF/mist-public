@@ -13,6 +13,7 @@ struct GeminiProcess: Sendable {
                 throw GeminiError.missingKey(GeminiEnvironment.envFile(in: request.drifterHome))
             }
             guard let executable = GeminiModelCatalog.executable(in: environment.variables) else { throw GeminiError.missingExecutable }
+            if let file = request.workspaceSettings { throw GeminiError.workspaceSettings(file) }
             do {
                 let models = DrifterGeminiPicks.shared.ids + [request.model]
                 try request.prepareHome(models: models)
