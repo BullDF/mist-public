@@ -60,6 +60,10 @@ struct TabSecurityInfo {
 class Tab: WebContentRepresentable {
     private(set) var index: Int = 0
     @Published var isActive: Bool = false
+    /// Set once Chromium removes the tab. Its row can still take clicks while
+    /// it animates out, and `isActive` stays true, so a repeated close would
+    /// send `IDC_CLOSE_TAB` to whichever tab Chromium activated next.
+    var isBeingRemoved = false
     @Published var isRenaming = false
     @Published private(set) var faviconUrl: String?
     @Published private(set) var cachedFaviconData: Data?
@@ -705,6 +709,7 @@ class Tab: WebContentRepresentable {
     }
     
     @objc func close() {
+        if isBeingRemoved { return }
         // While the agent controls its Space, the watching user cannot close
         // its tabs (the ✕ button, split close, ⌘W all funnel here) — the agent
         // drives tab lifecycle over CDP. Taking control re-enables it.

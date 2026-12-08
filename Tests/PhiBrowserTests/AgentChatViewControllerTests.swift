@@ -714,8 +714,17 @@ final class AgentChatViewControllerTests: XCTestCase {
         let document = try XCTUnwrap(scroll.documentView)
         let content = try XCTUnwrap(document.subviews.first)
         XCTAssertEqual(document.frame.width, scroll.contentSize.width, accuracy: 0.5)
-        XCTAssertEqual(content.frame.width, AgentChatColumn.maxWidth, accuracy: 0.5)
+        XCTAssertEqual(content.frame.width, AgentChatColumn.baseWidth, accuracy: 0.5)
         XCTAssertEqual(content.frame.midX, scroll.contentSize.width / 2, accuracy: 0.5)
+
+        scroll.frame.size.width = 1800
+        scroll.layoutSubtreeIfNeeded()
+        XCTAssertEqual(content.frame.width, scroll.contentSize.width / 2, accuracy: 0.5)
+        XCTAssertEqual(content.frame.midX, scroll.contentSize.width / 2, accuracy: 0.5)
+
+        scroll.frame.size.width = 3000
+        scroll.layoutSubtreeIfNeeded()
+        XCTAssertEqual(content.frame.width, AgentChatColumn.widestWidth, accuracy: 0.5)
 
         scroll.frame.size.width = 500
         scroll.layoutSubtreeIfNeeded()

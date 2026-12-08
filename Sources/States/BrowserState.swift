@@ -4805,8 +4805,9 @@ class BrowserState {
     /// ⌘⇧T can put it back there. Runs synchronously in Chromium's close
     /// turn: the tabs of a group closed at once all keep their old indices.
     func noteTabWillBeRemoved(tabId: Int) {
-        guard let tab = tabs.first(where: { $0.guid == tabId }),
-              let token = tab.groupToken,
+        guard let tab = tabs.first(where: { $0.guid == tabId }) else { return }
+        tab.isBeingRemoved = true
+        guard let token = tab.groupToken,
               let url = tab.url, !url.isEmpty,
               let index = normalTabOrder.firstIndex(of: tabId) else { return }
         closedGroupMemberSlots.append(ClosedGroupMemberSlot(url: url, groupToken: token, index: index))
@@ -5263,6 +5264,7 @@ class BrowserState {
             return
         }
         guard let closedTab = tabs.first(where: { $0.guid == tabId }) else { return }
+        closedTab.isBeingRemoved = true
         MainActor.assumeIsolated { TabNameStore.shared.closing(tabId: tabId, in: self) }
         if browserAgentPreview?.isBorrowing(tabId: tabId) == true { browserAgentPreview?.release() }
 

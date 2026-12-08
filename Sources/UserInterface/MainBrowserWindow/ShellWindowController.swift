@@ -5,6 +5,22 @@
 
 import Cocoa
 
+struct DockReopenTarget {
+    let isVisible: Bool
+    let isMiniaturized: Bool
+    let isOnActiveSpace: Bool
+    let isAgentSpace: Bool
+
+    static func choose(from candidates: [Self]) -> Int? {
+        let eligible = candidates.indices.filter { candidates[$0].isVisible || candidates[$0].isMiniaturized }
+        let normal = eligible.filter { !candidates[$0].isAgentSpace }
+        let preferred = normal.isEmpty ? eligible : normal
+        return preferred.first { candidates[$0].isVisible && candidates[$0].isOnActiveSpace }
+            ?? preferred.first { candidates[$0].isVisible }
+            ?? preferred.first { candidates[$0].isMiniaturized }
+    }
+}
+
 /// Hosted-window mode: the one visible NSWindow of a `SpaceWindowSlot`.
 ///
 /// In hosted-window mode (`SpaceManager.isHostedWindowMode`) Chromium never

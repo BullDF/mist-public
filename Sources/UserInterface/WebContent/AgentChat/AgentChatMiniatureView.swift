@@ -232,7 +232,7 @@ final class AgentChatMiniatureView: NSView {
             // A windowless host's timelines don't tick: a new working row per render shows the time it's taken.
             if working { transcript.workingRow(afterRows: !rows.isEmpty).id(clock) }
         }
-        .padding(.vertical, 16).padding(.horizontal, (AgentChatMiniaturePlan.sourceWidth - AgentChatColumn.maxWidth) / 2)
+        .padding(.vertical, 16).padding(.horizontal, (AgentChatMiniaturePlan.sourceWidth - AgentChatColumn.baseWidth) / 2)
         .frame(width: AgentChatMiniaturePlan.sourceWidth)
         .themedBackground(.windowBackground)
     }

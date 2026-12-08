@@ -221,6 +221,25 @@ import Settings
         if SpaceManager.shared.reopenOnPersistedSpaceIfWindowless() {
             return true
         }
+        // PiP joins every desktop, while Chromium's reopen handler sees only hidden windows.
+        let shells = NSApp.orderedWindows.compactMap { $0 as? ShellWindow }
+        let candidates = shells.map { window in
+            DockReopenTarget(
+                isVisible: window.isVisible,
+                isMiniaturized: window.isMiniaturized,
+                isOnActiveSpace: window.isOnActiveSpace,
+                isAgentSpace: (window.windowController as? SpaceSessionController)?.browserType == .agentSpace
+            )
+        }
+        if let index = DockReopenTarget.choose(from: candidates) {
+            let target = shells[index]
+            NSApp.activate()
+            if target.isMiniaturized {
+                target.deminiaturize(nil)
+            }
+            target.makeKeyAndOrderFront(nil)
+            return false
+        }
         return ChromiumLauncher.sharedInstance().bridge?.applicationShouldHandleReopen(sender, hasVisibleWindows: hasVisibleWindows) ?? false
     }
 

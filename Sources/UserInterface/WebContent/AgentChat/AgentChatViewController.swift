@@ -440,20 +440,44 @@ enum AgentChatTerminalFont {
 
 /// The centered column a chat page's header, transcript rows, queue and composer keep to.
 struct AgentChatColumn: Equatable {
-    static let maxWidth: CGFloat = 760
+    /// The widest the column gets on a page up to twice as wide.
+    static let baseWidth: CGFloat = 760
+    /// The widest the column gets on a wider page, which widens it to half the page.
+    static let widestWidth: CGFloat = 1120
     var margin: CGFloat
     init(panel: Bool) { margin = panel ? 16 : 24 }
+    /// The widest the column gets on a page `width` wide.
+    static func maxWidth(in width: CGFloat) -> CGFloat { min(widestWidth, max(baseWidth, width / 2)) }
     /// The column's leading edge and width in a page `width` wide.
     func frame(in width: CGFloat) -> (x: CGFloat, width: CGFloat) {
-        let column = max(1, min(Self.maxWidth, width - 2 * margin))
+        let column = max(1, min(Self.maxWidth(in: width), width - 2 * margin))
         return ((width - column) / 2, column)
     }
 }
 
 private extension View {
     func agentChatColumn(panel: Bool) -> some View {
-        frame(maxWidth: AgentChatColumn.maxWidth).padding(.horizontal, AgentChatColumn(panel: panel).margin)
-            .frame(maxWidth: .infinity)
+        AgentChatColumnLayout(column: AgentChatColumn(panel: panel)) { frame(maxWidth: .infinity) }
+    }
+}
+
+/// Takes the width it's offered and centers its one child in the chat column of that width.
+private struct AgentChatColumnLayout: Layout {
+    let column: AgentChatColumn
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        guard let child = subviews.first else { return .zero }
+        guard let width = proposal.width, width.isFinite else {
+            let size = child.sizeThatFits(ProposedViewSize(width: nil, height: proposal.height))
+            return CGSize(width: size.width + 2 * column.margin, height: size.height)
+        }
+        let size = child.sizeThatFits(ProposedViewSize(width: column.frame(in: width).width, height: proposal.height))
+        return CGSize(width: width, height: size.height)
+    }
+    func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        guard let child = subviews.first else { return }
+        let frame = column.frame(in: bounds.width)
+        child.place(at: CGPoint(x: bounds.minX + frame.x, y: bounds.minY), anchor: .topLeading,
+                    proposal: ProposedViewSize(width: frame.width, height: bounds.height))
     }
 }
 
