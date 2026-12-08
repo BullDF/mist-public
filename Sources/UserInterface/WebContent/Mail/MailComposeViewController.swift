@@ -128,7 +128,8 @@ final class MailComposeViewController: NSViewController, NSTokenFieldDelegate, N
                 let card = MistAttachmentFileCard(icon: NSWorkspace.shared.icon(forFile: attachment.file.path), name: attachment.filename,
                     kind: UTType(filenameExtension: URL(fileURLWithPath: attachment.filename).pathExtension)?.localizedDescription,
                     size: ByteCountFormatter.string(fromByteCount: Int64(size), countStyle: .file),
-                    onOpen: { NSWorkspace.shared.open(attachment.file) }, onRemove: { [weak model] in model?.removeAttachment(attachment.id) }, removeLabel: MailStrings.remove)
+                    onOpen: { NSWorkspace.shared.open(attachment.file) },
+                    corner: .remove(MailStrings.remove) { [weak model] in model?.removeAttachment(attachment.id) })
                 card.contextMenu = { [weak self] in
                     let menu = NSMenu()
                     menu.addItem(MailMenuItem(MailStrings.openAttachment) { NSWorkspace.shared.open(attachment.file) })

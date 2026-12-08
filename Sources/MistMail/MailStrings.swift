@@ -99,6 +99,7 @@ enum MailStrings {
     static var showQuotedText: String { NSLocalizedString("mail.reader.showQuotedText", value: "Show quoted text", comment: "Mail reader - Tooltip and accessibility label for expanding quoted history") }
     static var hideQuotedText: String { NSLocalizedString("mail.reader.hideQuotedText", value: "Hide quoted text", comment: "Mail reader - Tooltip and accessibility label for collapsing quoted history") }
     static var openAttachment: String { NSLocalizedString("mail.attachment.open", value: "Open", comment: "Mail attachment - Open in default app") }
+    static var downloadAttachment: String { NSLocalizedString("mail.attachment.download", value: "Download", comment: "Mail attachment - Button on a hovered attachment that saves it to the Downloads folder") }
     static var saveAttachment: String { NSLocalizedString("mail.attachment.save", value: "Save As…", comment: "Mail attachment - Save a copy") }
     static var attachment: String { NSLocalizedString("mail.attachment.unnamed", value: "Attachment", comment: "Mail attachment - Missing filename") }
     static var attachmentFailed: String { NSLocalizedString("mail.errors.attachment", value: "Couldn't open the attachment", comment: "Mail reader - Download or save attachment failed") }

@@ -10,7 +10,7 @@ final class MistAttachmentFileCardTests: XCTestCase {
         window.isReleasedWhenClosed = false
         defer { window.close() }
         let root = try XCTUnwrap(window.contentView)
-        let card = MistAttachmentFileCard(icon: NSImage(), name: "Notes.pdf", kind: nil, onOpen: {}, onRemove: {})
+        let card = MistAttachmentFileCard(icon: NSImage(), name: "Notes.pdf", kind: nil, onOpen: {}, corner: .remove("Remove") {})
         card.frame = NSRect(origin: NSPoint(x: 10, y: 10), size: MistAttachmentFileCard.size)
         root.addSubview(card)
         root.addSubview(NSView(frame: NSRect(x: 110, y: 0, width: 290, height: 100)))

@@ -354,6 +354,24 @@ class MistIconButton: NSButton, MistPointingHandControl {
     @objc private func run() { onClick?() }
 }
 
+extension NSImage {
+    /// Download, as the web draws it: an arrow down into an open tray. A 14 pt template, so a button tints it.
+    static var mistDownload: NSImage {
+        let image = NSImage(size: NSSize(width: 14, height: 14), flipped: false) { _ in
+            let path = NSBezierPath()
+            path.move(to: NSPoint(x: 7, y: 12.5)); path.line(to: NSPoint(x: 7, y: 4.25))
+            path.move(to: NSPoint(x: 3.75, y: 7.5)); path.line(to: NSPoint(x: 7, y: 4.25)); path.line(to: NSPoint(x: 10.25, y: 7.5))
+            path.move(to: NSPoint(x: 1.75, y: 4)); path.line(to: NSPoint(x: 1.75, y: 1.75))
+            path.line(to: NSPoint(x: 12.25, y: 1.75)); path.line(to: NSPoint(x: 12.25, y: 4))
+            path.lineWidth = 1.5; path.lineCapStyle = .round; path.lineJoinStyle = .round
+            NSColor.black.setStroke(); path.stroke()
+            return true
+        }
+        image.isTemplate = true
+        return image
+    }
+}
+
 /// A pop-up or pull-down button as a chip: borderless on a chip-fill capsule, its title and arrow inset from the ends,
 /// with the pointing hand while enabled.
 final class MistPopUpButton: NSPopUpButton, MistPointingHandControl {

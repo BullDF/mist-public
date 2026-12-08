@@ -337,7 +337,7 @@ final class MailReaderViewController: NSViewController, QLPreviewPanelDataSource
         else { nextResponder?.tryToPerform(#selector(cancelOperation(_:)), with: sender) }
     }
 
-    enum AttachmentMode { case preview, open, save }
+    enum AttachmentMode { case preview, open, save, download }
     func openAttachment(_ attachment: MailAttachment, mode: AttachmentMode, sender: MailBodyWebView) {
         Task { [weak self, weak sender, source = model.source] in
             do {
@@ -358,8 +358,31 @@ final class MailReaderViewController: NSViewController, QLPreviewPanelDataSource
                             try Data(contentsOf: file, options: .mappedIfSafe).write(to: destination, options: .atomic)
                         } catch { self.model.showError(MailStrings.attachmentFailed) }
                     }
+                case .download:
+                    let saved = try Self.saveToDownloads(file, name: attachment.part.filename ?? MailStrings.attachment)
+                    // Bounces the Dock's Downloads stack, as browsers do.
+                    DistributedNotificationCenter.default().post(name: .init("com.apple.DownloadFileFinished"), object: saved.path)
                 }
             } catch { self?.model.showError(MailStrings.attachmentFailed) }
+        }
+    }
+    /// Copies the file into Downloads, numbering the name ("name (1).pdf") rather than replacing a file there.
+    private static func saveToDownloads(_ file: URL, name: String) throws -> URL {
+        let folder = FileManager.default.urls(for: .downloadsDirectory, in: .userDomainMask)[0]
+        let base = (name as NSString).lastPathComponent
+        let name = (["", ".", "..", "/"].contains(base) ? MailStrings.attachment : base) as NSString
+        let data = try Data(contentsOf: file, options: .mappedIfSafe)
+        var index = 0
+        while true {
+            let candidate = index == 0 ? name as String
+                : "\(name.deletingPathExtension) (\(index))" + (name.pathExtension.isEmpty ? "" : ".\(name.pathExtension)")
+            let url = folder.appendingPathComponent(candidate)
+            do {
+                try data.write(to: url, options: .withoutOverwriting)
+                return url
+            } catch CocoaError.fileWriteFileExists {
+                index += 1
+            }
         }
     }
     func numberOfPreviewItems(in panel: QLPreviewPanel!) -> Int { previewFile == nil ? 0 : 1 }

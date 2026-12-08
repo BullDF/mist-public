@@ -28,4 +28,9 @@ final class MailTextTests: XCTestCase {
         message.plainText = "Hello,\n\n<b> stays text"
         XCTAssertEqual(message.summary.snippet, "Hello, <b> stays text")
     }
+    func testDecodedSizeUndoesBase64Lines() {
+        // 5,708 full lines of 78 bytes plus a 26-byte last line hold about 325 KB.
+        XCTAssertEqual(MailPart(section: "2", mimeType: "application/pdf", encoding: "BASE64", size: 445_250).decodedSize, 325_375)
+        XCTAssertEqual(MailPart(section: "2", mimeType: "text/plain", encoding: "7bit", size: 1_000).decodedSize, 1_000)
+    }
 }

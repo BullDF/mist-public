@@ -158,8 +158,11 @@ public struct MailPart: Codable, Equatable, Sendable, Identifiable {
     public var encoding: String?
     public var filename: String?
     public var contentID: String?
+    /// The encoded size the server reports, a third over the file's for base64.
     public var size: Int
     public var isAttachment: Bool
+    /// The file's size, estimated from `size`: base64 carries 57 bytes in each 76-character line and its CRLF.
+    public var decodedSize: Int { encoding?.lowercased() == "base64" ? size * 57 / 78 : size }
     public init(section: String, mimeType: String, charset: String? = nil, encoding: String? = nil,
                 filename: String? = nil, contentID: String? = nil, size: Int = 0, isAttachment: Bool = false) {
         self.section = section; self.mimeType = mimeType; self.charset = charset; self.encoding = encoding

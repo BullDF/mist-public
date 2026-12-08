@@ -134,6 +134,8 @@ struct MistTextStyle {
     static let detail = MistTextStyle(size: 11, weight: .regular, color: .textTertiary)
     /// A sidebar row's count.
     static let count = MistTextStyle(size: 11.5, weight: .regular, color: .textSecondary, monospacedDigits: true)
+    /// A count in a pill (`MistCountPillView`).
+    static let countPill = MistTextStyle(size: 11, weight: .semibold, color: .textSecondary, monospacedDigits: true)
     static let sectionHeader = MistTextStyle(size: 12, weight: .semibold, color: .textTertiary)
     /// A line saying there's nothing here, or what's loading.
     static let placeholder = MistTextStyle(size: 13.5, weight: .regular, color: .textTertiary)

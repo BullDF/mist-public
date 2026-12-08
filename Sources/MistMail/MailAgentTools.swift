@@ -125,7 +125,7 @@ final class MailAgentTools {
         result["body"] = String(body.prefix(maxChars)); if body.count > maxChars { result["truncated"] = true }
         var attachments: [[String: Any]] = []
         for item in detail.attachments {
-            var entry: [String: Any] = ["name": item.filename, "type": item.part.mimeType, "size": item.part.size]
+            var entry: [String: Any] = ["name": item.filename, "type": item.part.mimeType, "size": item.part.decodedSize]
             do { entry["path"] = try await source.attachmentFile(item.id).path } catch { entry["error"] = Self.errorMessage(error) }
             attachments.append(entry)
         }

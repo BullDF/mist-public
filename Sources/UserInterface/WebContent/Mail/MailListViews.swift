@@ -94,12 +94,12 @@ final class MailMessageCell: NSTableCellView {
         return line(.rowHeadline) + line(.rowSubheadline) + 2 * line(.secondary) + 6 + 24 + 4
     }
     private let date = NSTextField(labelWithString: ""), account = NSTextField(labelWithString: ""), icons = NSStackView()
-    private let count = NSTextField.mistLabel(style: .count)
+    private let count = MistCountPillView()
     override init(frame frameRect: NSRect) {
         super.init(frame: frameRect)
         let spacer = NSView(); spacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let top = NSStackView(views: [sender, spacer, count, date, account]); top.spacing = 5
-        for field in [count, date, account] { field.setContentCompressionResistancePriority(.required, for: .horizontal) }
+        for field in [date, account] { field.setContentCompressionResistancePriority(.required, for: .horizontal) }
         sender.setContentHuggingPriority(.defaultLow, for: .horizontal)
         let middle = NSStackView(views: [subject, icons]); middle.spacing = 4
         let stack = NSStackView(views: [top, middle, snippet]); stack.orientation = .vertical; stack.alignment = .leading; stack.spacing = 3

@@ -191,8 +191,9 @@ final class MailReaderCard: NSView, WKNavigationDelegate, WKUIDelegate {
             let filename = attachment.part.filename ?? MailStrings.attachment
             let type = UTType(filenameExtension: URL(fileURLWithPath: filename).pathExtension).flatMap { $0.isDynamic ? nil : $0 } ?? UTType(mimeType: attachment.part.mimeType)
             let card = MistAttachmentFileCard(icon: NSWorkspace.shared.icon(for: type ?? .data), name: filename, kind: type?.localizedDescription,
-                size: ByteCountFormatter.string(fromByteCount: Int64(attachment.part.size), countStyle: .file),
-                onOpen: { [weak self] in self?.openAttachment(attachment, mode: .preview) }, onRemove: nil)
+                size: ByteCountFormatter.string(fromByteCount: Int64(attachment.part.decodedSize), countStyle: .file),
+                onOpen: { [weak self] in self?.openAttachment(attachment, mode: .preview) },
+                corner: .download(MailStrings.downloadAttachment) { [weak self] in self?.openAttachment(attachment, mode: .download) })
             card.contextMenu = { [weak self] in
                 let menu = NSMenu()
                 menu.addItem(MailMenuItem(MailStrings.openAttachment) { self?.openAttachment(attachment, mode: .open) })

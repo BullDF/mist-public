@@ -224,6 +224,41 @@ final class MistDotView: NSView {
     override var intrinsicContentSize: NSSize { NSSize(width: MistKit.dotSide, height: MistKit.dotSide) }
 }
 
+/// A count in a chip-fill capsule, set off from the text beside it (a conversation's message count in Mail's list).
+final class MistCountPillView: NSView {
+    static let height: CGFloat = 16
+    private static let padding: CGFloat = 5
+    private let label = NSTextField.mistLabel(style: .countPill)
+    var stringValue: String {
+        get { label.stringValue }
+        set { label.stringValue = newValue; invalidateIntrinsicContentSize(); needsLayout = true }
+    }
+
+    init() {
+        super.init(frame: .zero)
+        wantsLayer = true
+        phiLayer?.setBackgroundColor(.mistChipFill)
+        label.alignment = .center
+        addSubview(label)
+        setContentHuggingPriority(.required, for: .horizontal)
+        setContentHuggingPriority(.required, for: .vertical)
+        setContentCompressionResistancePriority(.required, for: .horizontal)
+    }
+    required init?(coder: NSCoder) { fatalError("init(coder:) has not been implemented") }
+
+    /// A single digit stays a circle; the label's cell draws inside insets its own intrinsic width leaves out.
+    override var intrinsicContentSize: NSSize {
+        let textWidth = label.cell?.cellSize.width ?? label.intrinsicContentSize.width
+        return NSSize(width: max(Self.height, ceil(textWidth + 2 * Self.padding)), height: Self.height)
+    }
+    override func layout() {
+        super.layout()
+        layer?.cornerRadius = bounds.height / 2
+        let labelHeight = label.intrinsicContentSize.height
+        label.frame = NSRect(x: 0, y: ((bounds.height - labelHeight) / 2).rounded(), width: bounds.width, height: labelHeight)
+    }
+}
+
 /// `MistIconTile` for AppKit: a rounded chip-fill square holding a symbol, an app logo, a file icon or a thumbnail.
 final class MistIconTileView: NSView {
     let side: CGFloat
